@@ -69,12 +69,17 @@ H2 TCP 서버가 포트 9092에서 실행되므로 외부 DB 도구로 접속 �
 - `GET /api/actuator/health` - 애플리케이션 상태 확인
 - `GET /api/actuator` - 사용 가능한 엔드포인트 목록
 
-### 포인트 관리 (구현 예정)
+### 포인트 관리 (설계/전략 문서)
+- ERD: `docs/erd.md`
+- Redis 전략: `docs/redis.md`
+- 아키텍처: `docs/architecture.md`
+
+### 포인트 관리 (엔드포인트 계획)
 - `POST /api/points/earn` - 포인트 적립
-- `POST /api/points/earn/cancel` - 포인트 적립 취소
-- `POST /api/points/use` - 포인트 사용
+- `POST /api/points/earn/cancel` - 포인트 적립 취소(사용 이력이 있으면 불가)
+- `POST /api/points/use` - 포인트 사용 (Redis Lua 선차감)
 - `POST /api/points/use/cancel` - 포인트 사용 취소
-- `GET /api/points/balance/{userId}` - 포인트 잔액 조회
+- `GET /api/points/balance/{memNo}` - 포인트 잔액 조회
 
 ## 🗄️ 데이터베이스 스키마
 
@@ -102,6 +107,7 @@ H2 TCP 서버가 포트 9092에서 실행되므로 외부 DB 도구로 접속 �
 - 적립 취소: 사용되지 않은 경우만 가능
 - 사용 취소: 전체/부분 취소 가능
 - 만료된 포인트 취소 시 신규 적립 처리
+ - 경합 시 주문 취소 정책: 만료/잔액부족이면 주문 취소 + Redis 보정
 
 ## 🔧 개발 환경 설정
 
