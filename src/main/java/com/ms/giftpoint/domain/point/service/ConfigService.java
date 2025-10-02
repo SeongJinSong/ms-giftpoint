@@ -1,6 +1,5 @@
 package com.ms.giftpoint.domain.point.service;
 
-import com.ms.giftpoint.domain.point.entity.PointConfig;
 import com.ms.giftpoint.domain.point.enums.ConfigKey;
 import com.ms.giftpoint.domain.point.repository.PointConfigRepository;
 import lombok.RequiredArgsConstructor;
@@ -9,7 +8,9 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 /**
- * 설정값 서비스 (Redis 캐시 적용)
+ * 설정값 조회 서비스
+ * - Redis에 String 값만 캐싱
+ * - 타입 변환은 호출하는 쪽에서 처리
  */
 @Slf4j
 @Service
@@ -19,7 +20,7 @@ public class ConfigService {
     private final PointConfigRepository pointConfigRepository;
 
     /**
-     * 설정값 조회 (String) - Redis에는 String만 캐싱
+     * 설정값 조회 (String) - Redis에 String으로 캐싱
      */
     @Cacheable(value = "config", key = "#key.name()")
     public String getConfigValue(ConfigKey key) {
@@ -27,29 +28,5 @@ public class ConfigService {
         return pointConfigRepository.findById(key)
                 .orElseThrow(() -> new IllegalStateException("설정이 없습니다: " + key))
                 .getConfigValue();
-    }
-
-    /**
-     * 설정값을 Long으로 변환 (캐시 없이 String 값만 가져와서 변환)
-     */
-    public Long getConfigValueAsLong(ConfigKey key) {
-        String value = getConfigValue(key);
-        try {
-            return Long.parseLong(value);
-        } catch (NumberFormatException e) {
-            throw new IllegalStateException("설정값이 숫자가 아닙니다: " + key + " = " + value);
-        }
-    }
-
-    /**
-     * 설정값을 Integer로 변환 (캐시 없이 String 값만 가져와서 변환)
-     */
-    public Integer getConfigValueAsInteger(ConfigKey key) {
-        String value = getConfigValue(key);
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            throw new IllegalStateException("설정값이 숫자가 아닙니다: " + key + " = " + value);
-        }
     }
 }

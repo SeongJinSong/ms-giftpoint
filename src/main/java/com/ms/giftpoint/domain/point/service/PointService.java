@@ -82,8 +82,8 @@ public class PointService {
 
     private void validateEarnRequest(EarnPointRequest request) {
         // 1회 최소/최대 적립 금액 검증
-        Long minEarnPerTx = configService.getConfigValueAsLong(ConfigKey.MIN_EARN_PER_TX);
-        Long maxEarnPerTx = configService.getConfigValueAsLong(ConfigKey.MAX_EARN_PER_TX);
+        Long minEarnPerTx = Long.parseLong(configService.getConfigValue(ConfigKey.MIN_EARN_PER_TX));
+        Long maxEarnPerTx = Long.parseLong(configService.getConfigValue(ConfigKey.MAX_EARN_PER_TX));
         
         if (request.getAmount() < minEarnPerTx) {
             throw new IllegalArgumentException("1회 최소 적립 금액 미만입니다: " + minEarnPerTx);
@@ -93,8 +93,8 @@ public class PointService {
         }
 
         // 만료일 검증
-        Integer minExpireDays = configService.getConfigValueAsInteger(ConfigKey.MIN_EXPIRE_DAYS);
-        Integer maxExpireDays = configService.getConfigValueAsInteger(ConfigKey.MAX_EXPIRE_DAYS);
+        Integer minExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MIN_EXPIRE_DAYS));
+        Integer maxExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MAX_EXPIRE_DAYS));
 
         LocalDateTime minExpiredAt = LocalDateTime.now().plusDays(minExpireDays);
         LocalDateTime maxExpiredAt = LocalDateTime.now().plusDays(maxExpireDays);
