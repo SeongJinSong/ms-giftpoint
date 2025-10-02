@@ -1,5 +1,7 @@
 package com.ms.giftpoint.domain.point.controller;
 
+import com.ms.giftpoint.domain.point.dto.EarnCancelRequest;
+import com.ms.giftpoint.domain.point.dto.EarnCancelResponse;
 import com.ms.giftpoint.domain.point.dto.EarnPointRequest;
 import com.ms.giftpoint.domain.point.dto.EarnPointResponse;
 import com.ms.giftpoint.domain.point.service.PointService;
@@ -28,6 +30,18 @@ public class PointController {
         log.info("포인트 적립 API 호출: {}", request);
         
         EarnPointResponse response = pointService.earnPoint(request);
+        
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 포인트 적립 취소
+     */
+    @PostMapping("/earn/cancel")
+    public ResponseEntity<EarnCancelResponse> earnCancel(@Valid @RequestBody EarnCancelRequest request) {
+        log.info("포인트 적립 취소 API 호출: {}", request);
+        
+        EarnCancelResponse response = pointService.earnCancel(request);
         
         return ResponseEntity.ok(response);
     }

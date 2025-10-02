@@ -19,7 +19,7 @@ public class ConfigService {
     private final PointConfigRepository pointConfigRepository;
 
     /**
-     * 설정값 조회 (String)
+     * 설정값 조회 (String) - Redis에는 String만 캐싱
      */
     @Cacheable(value = "config", key = "#key.name()")
     public String getConfigValue(ConfigKey key) {
@@ -30,9 +30,8 @@ public class ConfigService {
     }
 
     /**
-     * 설정값을 Long으로 조회
+     * 설정값을 Long으로 변환 (캐시 없이 String 값만 가져와서 변환)
      */
-    @Cacheable(value = "config", key = "#key.name() + '_long'")
     public Long getConfigValueAsLong(ConfigKey key) {
         String value = getConfigValue(key);
         try {
@@ -43,9 +42,8 @@ public class ConfigService {
     }
 
     /**
-     * 설정값을 Integer로 조회
+     * 설정값을 Integer로 변환 (캐시 없이 String 값만 가져와서 변환)
      */
-    @Cacheable(value = "config", key = "#key.name() + '_int'")
     public Integer getConfigValueAsInteger(ConfigKey key) {
         String value = getConfigValue(key);
         try {

@@ -1,5 +1,7 @@
 package com.ms.giftpoint.domain.point.service;
 
+import com.ms.giftpoint.domain.point.dto.EarnCancelRequest;
+import com.ms.giftpoint.domain.point.dto.EarnCancelResponse;
 import com.ms.giftpoint.domain.point.dto.EarnPointRequest;
 import com.ms.giftpoint.domain.point.dto.EarnPointResponse;
 import com.ms.giftpoint.domain.point.entity.PointBalance;
@@ -127,6 +129,71 @@ public class PointService {
                 .txOrder(null) // 적립은 순서 없음
                 .pointNo(pointNo)
                 .amount(request.getAmount())
+                .build();
+    }
+
+    /**
+     * 포인트 적립 취소
+     * - 사용된 금액이 있으면 취소 불가
+     */
+    public EarnCancelResponse earnCancel(EarnCancelRequest request) {
+        log.info("포인트 적립 취소 요청: 회원번호={}, 포인트번호={}", 
+                request.getMemberNumber(), request.getPointNo());
+
+        // 1. 포인트 인스턴스 조회
+        PointInstance pointInstance = pointInstanceRepository.findById(request.getPointNo())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "존재하지 않는 포인트입니다: " + request.getPointNo()));
+
+        // 2. 회원번호 검증
+        if (!pointInstance.getMemberNumber().equals(request.getMemberNumber())) {
+            throw new IllegalArgumentException("포인트 소유자가 아닙니다");
+        }
+
+        // 3. 사용 여부 확인 (초기 금액과 현재 잔액 비교)
+        if (!pointInstance.getInitialAmount().equals(pointInstance.getPointBalance())) {
+            throw new IllegalArgumentException(
+                    "이미 사용된 포인트는 취소할 수 없습니다. 초기금액=" + pointInstance.getInitialAmount() 
+                    + ", 현재잔액=" + pointInstance.getPointBalance());
+        }
+
+        // 4. 회원 포인트 잔액 조회
+        PointBalance pointBalance = pointBalanceRepository.findById(request.getMemberNumber())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "존재하지 않는 회원입니다: " + request.getMemberNumber()));
+
+        // 5. 포인트 인스턴스 잔액을 0으로 설정 (취소 처리)
+        Long canceledAmount = pointInstance.getInitialAmount();
+        pointInstance.setPointBalance(0L);
+
+        // 6. 회원 포인트 잔액 감소
+        pointBalance.decreaseBalance(canceledAmount);
+
+        // 7. 취소 거래 이력 기록 (음수로 기록)
+        PointTxHistory cancelTxHistory = PointTxHistory.builder()
+                .memberNumber(request.getMemberNumber())
+                .orderId(pointInstance.getOrderId())
+                .txType(TxType.EARN_CANCEL)
+                .txOrder(null) // 적립 취소도 순서 없음
+                .pointNo(request.getPointNo())
+                .amount(-canceledAmount) // 음수로 기록
+                .build();
+
+        // 8. 저장
+        pointInstanceRepository.save(pointInstance);
+        pointBalanceRepository.save(pointBalance);
+        pointTxHistoryRepository.save(cancelTxHistory);
+
+        log.info("포인트 적립 취소 완료: 포인트번호={}, 취소금액={}, 총잔액={}", 
+                request.getPointNo(), canceledAmount, pointBalance.getPointBalance());
+
+        return EarnCancelResponse.builder()
+                .txNo(cancelTxHistory.getTxNo())
+                .memberNumber(request.getMemberNumber())
+                .pointNo(request.getPointNo())
+                .canceledAmount(canceledAmount)
+                .totalBalance(pointBalance.getPointBalance())
+                .canceledAt(cancelTxHistory.getCreatedAt())
                 .build();
     }
 }
