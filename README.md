@@ -22,7 +22,19 @@ git clone <repository-url>
 cd ms-giftpoint
 ```
 
-### 2. Gradle 빌드
+### 2. Docker Compose로 인프라 실행 (권장)
+```bash
+# Redis, Kafka, Zookeeper 실행
+docker-compose up -d
+
+# 실행 상태 확인
+docker-compose ps
+
+# 로그 확인
+docker-compose logs -f
+```
+
+### 3. Gradle 빌드
 ```bash
 # 의존성 다운로드 및 빌드
 ./gradlew build
@@ -31,7 +43,7 @@ cd ms-giftpoint
 gradlew.bat build
 ```
 
-### 3. 애플리케이션 실행
+### 4. 애플리케이션 실행
 ```bash
 # Gradle을 통한 실행
 ./gradlew bootRun
@@ -40,18 +52,24 @@ gradlew.bat build
 java -jar build/libs/ms-giftpoint-1.0.0.jar
 ```
 
-### 4. 애플리케이션 접속
+### 5. 애플리케이션 접속
 - **API 서버**: http://localhost:8080/api
 - **H2 콘솔**: http://localhost:8080/api/h2-console
-  - JDBC URL: `jdbc:h2:tcp://localhost:9092/mem:giftpoint`
+  - JDBC URL: `jdbc:h2:tcp://localhost:9093/mem:giftpoint`
   - Username: `sa`
   - Password: (비어있음)
 
-### 5. 외부 DB 도구로 접속
-H2 TCP 서버가 포트 9092에서 실행되므로 외부 DB 도구로 접속 가능합니다:
+### 6. Docker 서비스 접속
+- **Redis**: localhost:6379
+- **Kafka**: localhost:9092
+- **Kafka UI**: http://localhost:8082 (Kafka 관리 도구)
+- **Redis Commander**: http://localhost:8081 (Redis 관리 도구)
+
+### 7. 외부 DB 도구로 접속
+H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 가능합니다:
 
 **JDBC 연결 정보:**
-- **JDBC URL**: `jdbc:h2:tcp://localhost:9092/mem:giftpoint`
+- **JDBC URL**: `jdbc:h2:tcp://localhost:9093/mem:giftpoint`
 - **Driver Class**: `org.h2.Driver`
 - **Username**: `sa`
 - **Password**: (비어있음)

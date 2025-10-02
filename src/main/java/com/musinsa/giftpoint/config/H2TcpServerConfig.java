@@ -15,7 +15,7 @@ public class H2TcpServerConfig {
 
     /**
      * H2 TCP 서버를 시작하는 Bean
-     * 포트 9092에서 TCP 서버를 실행하여 외부 도구에서 접속 가능하게 함
+     * 포트 9093에서 TCP 서버를 실행하여 외부 도구에서 접속 가능하게 함
      * 
      * @return H2 TCP 서버 인스턴스
      * @throws SQLException SQL 예외 발생 시
@@ -25,7 +25,7 @@ public class H2TcpServerConfig {
         return Server.createTcpServer(
             "-tcp",           // TCP 모드로 실행
             "-tcpAllowOthers", // 다른 호스트에서 접속 허용
-            "-tcpPort", "9092", // TCP 포트 설정
+            "-tcpPort", "9093", // TCP 포트 설정
             "-ifNotExists"   // 데이터베이스가 없으면 자동 생성
         );
     }

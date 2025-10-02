@@ -28,6 +28,12 @@ dependencies {
     // Spring Boot Starter Validation - 입력값 검증
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     
+    // Spring Boot Starter Data Redis - Redis 연동
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    
+    // Spring Kafka - Kafka 연동
+    implementation 'org.springframework.kafka:spring-kafka'
+    
     // H2 Database - 인메모리 데이터베이스
     runtimeOnly 'com.h2database:h2'
     
