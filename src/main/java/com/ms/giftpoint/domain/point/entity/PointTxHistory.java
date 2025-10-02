@@ -1,4 +1,4 @@
-package com.ms.giftpoint.domain.point;
+package com.ms.giftpoint.domain.point.entity;
 
 import com.ms.giftpoint.domain.common.BaseTimeEntity;
 import com.ms.giftpoint.domain.point.enums.TxType;
