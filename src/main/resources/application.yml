@@ -1,8 +1,6 @@
 # 서버 설정
 server:
   port: 8080
-  servlet:
-    context-path: /api
 
 # 애플리케이션 정보
 spring:
@@ -36,12 +34,20 @@ spring:
       hibernate:
         format_sql: true
         use_sql_comments: true
+        
 
   # Jackson 설정 (JSON 직렬화/역직렬화)
   jackson:
     serialization:
       write-dates-as-timestamps: false
     time-zone: Asia/Seoul
+
+  # 캐시 설정
+  cache:
+    type: redis
+    redis:
+      time-to-live: 1800000 # 30분 (밀리초)
+      cache-null-values: false
 
   # Redis 설정
   data:

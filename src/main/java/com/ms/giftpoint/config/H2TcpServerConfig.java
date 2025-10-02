@@ -3,30 +3,26 @@ package com.ms.giftpoint.config;
 import org.h2.tools.Server;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 import java.sql.SQLException;
 
 /**
- * H2 TCP 서버 설정 클래스
- * H2 데이터베이스를 TCP 모드로 실행하여 외부 도구에서 접속 가능하게 함
+ * H2 TCP 서버 설정
+ * - 개발 환경에서 외부 도구로 DB 접속 가능
+ * - Spring 앱과 함께 시작/종료됨
  */
+@Profile("dev")
 @Configuration
 public class H2TcpServerConfig {
 
-    /**
-     * H2 TCP 서버를 시작하는 Bean
-     * 포트 9093에서 TCP 서버를 실행하여 외부 도구에서 접속 가능하게 함
-     * 
-     * @return H2 TCP 서버 인스턴스
-     * @throws SQLException SQL 예외 발생 시
-     */
     @Bean(initMethod = "start", destroyMethod = "stop")
     public Server h2TcpServer() throws SQLException {
         return Server.createTcpServer(
-            "-tcp",           // TCP 모드로 실행
-            "-tcpAllowOthers", // 다른 호스트에서 접속 허용
-            "-tcpPort", "9093", // TCP 포트 설정
-            "-ifNotExists"   // 데이터베이스가 없으면 자동 생성
+                "-tcp",
+                "-tcpAllowOthers",
+                "-tcpPort", "9093",
+                "-ifNotExists"
         );
     }
 }
