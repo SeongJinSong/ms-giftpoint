@@ -1,4 +1,4 @@
-package com.musinsa.giftpoint.domain.point.enums;
+package com.ms.giftpoint.domain.point.enums;
 
 /**
  * 포인트 유형

@@ -1,7 +1,7 @@
-package com.musinsa.giftpoint.domain.point;
+package com.ms.giftpoint.domain.point;
 
-import com.musinsa.giftpoint.domain.common.BaseTimeEntity;
-import com.musinsa.giftpoint.domain.point.enums.ConfigKey;
+import com.ms.giftpoint.domain.common.BaseTimeEntity;
+import com.ms.giftpoint.domain.point.enums.ConfigKey;
 import jakarta.persistence.*;
 import lombok.*;
 

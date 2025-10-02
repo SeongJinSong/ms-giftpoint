@@ -1,4 +1,4 @@
-package com.musinsa.giftpoint.domain.point.enums;
+package com.ms.giftpoint.domain.point.enums;
 
 /**
  * 운영 설정 키 목록

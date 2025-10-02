@@ -1,10 +1,10 @@
-package com.musinsa.giftpoint;
+package com.ms.giftpoint;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * 무신사 페이먼츠 무료 포인트 시스템 메인 애플리케이션
+ * MS 페이먼츠 무료 포인트 시스템 메인 애플리케이션
  * 
  * @author musinsa
  * @version 1.0.0

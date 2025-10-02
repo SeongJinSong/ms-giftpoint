@@ -1,4 +1,4 @@
-package com.musinsa.giftpoint.domain.common;
+package com.ms.giftpoint.domain.common;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.MappedSuperclass;
