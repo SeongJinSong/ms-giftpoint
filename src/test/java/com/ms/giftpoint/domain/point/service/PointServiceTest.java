@@ -1,0 +1,326 @@
+package com.ms.giftpoint.domain.point.service;
+
+import com.ms.giftpoint.domain.point.dto.*;
+import com.ms.giftpoint.domain.point.entity.PointBalance;
+import com.ms.giftpoint.domain.point.entity.PointInstance;
+import com.ms.giftpoint.domain.point.enums.PointType;
+import com.ms.giftpoint.domain.point.repository.PointBalanceRepository;
+import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
+import com.ms.giftpoint.domain.point.repository.PointTxHistoryRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+
+import static org.assertj.core.api.Assertions.*;
+
+/**
+ * 포인트 서비스 통합 테스트
+ */
+@SpringBootTest
+@Transactional
+class PointServiceTest {
+
+    @Autowired
+    private PointService pointService;
+
+    @Autowired
+    private PointBalanceRepository pointBalanceRepository;
+
+    @Autowired
+    private PointInstanceRepository pointInstanceRepository;
+
+    @Autowired
+    private PointTxHistoryRepository pointTxHistoryRepository;
+
+    private Long testMemberNumber;
+
+    @BeforeEach
+    void setUp() {
+        // 테스트용 회원 생성
+        testMemberNumber = 999L;
+        PointBalance testBalance = PointBalance.builder()
+                .memberNumber(testMemberNumber)
+                .maxPointBalance(1000000L)
+                .pointBalance(0L)
+                .build();
+        pointBalanceRepository.save(testBalance);
+    }
+
+    @Test
+    @DisplayName("포인트 적립 성공")
+    void earnPoint_Success() {
+        // given
+        EarnPointRequest request = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .orderId("TEST-ORDER-001")
+                .build();
+
+        // when
+        EarnPointResponse response = pointService.earnPoint(request);
+
+        // then
+        assertThat(response.getPointNo()).isNotNull();
+        assertThat(response.getMemberNumber()).isEqualTo(testMemberNumber);
+        assertThat(response.getAmount()).isEqualTo(1000L);
+        assertThat(response.getPointType()).isEqualTo(PointType.NORMAL);
+        assertThat(response.getTotalBalance()).isEqualTo(1000L);
+    }
+
+    @Test
+    @DisplayName("포인트 적립 취소 성공 - 사용하지 않은 포인트")
+    void earnCancel_Success() {
+        // given: 먼저 적립
+        EarnPointRequest earnRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(5000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        EarnPointResponse earnResponse = pointService.earnPoint(earnRequest);
+
+        // when: 적립 취소
+        EarnCancelRequest cancelRequest = EarnCancelRequest.builder()
+                .memberNumber(testMemberNumber)
+                .pointNo(earnResponse.getPointNo())
+                .build();
+        EarnCancelResponse cancelResponse = pointService.earnCancel(cancelRequest);
+
+        // then
+        assertThat(cancelResponse.getCanceledAmount()).isEqualTo(5000L);
+        assertThat(cancelResponse.getTotalBalance()).isEqualTo(0L);
+
+        // 포인트 인스턴스 잔액이 0이 되었는지 확인
+        PointInstance pointInstance = pointInstanceRepository.findById(earnResponse.getPointNo()).orElseThrow();
+        assertThat(pointInstance.getPointBalance()).isEqualTo(0L);
+    }
+
+    @Test
+    @DisplayName("포인트 적립 취소 실패 - 일부 사용된 포인트")
+    void earnCancel_Fail_AlreadyUsed() {
+        // given: 적립 후 일부 사용
+        EarnPointRequest earnRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(5000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        EarnPointResponse earnResponse = pointService.earnPoint(earnRequest);
+
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId("TEST-ORDER-002")
+                .amount(1000L)
+                .build();
+        pointService.usePoint(useRequest);
+
+        // when & then: 적립 취소 시도 시 예외 발생
+        EarnCancelRequest cancelRequest = EarnCancelRequest.builder()
+                .memberNumber(testMemberNumber)
+                .pointNo(earnResponse.getPointNo())
+                .build();
+
+        assertThatThrownBy(() -> pointService.earnCancel(cancelRequest))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("이미 사용된 포인트는 취소할 수 없습니다");
+    }
+
+    @Test
+    @DisplayName("포인트 사용 - MANUAL 포인트 우선 사용")
+    void usePoint_ManualFirst() {
+        // given: NORMAL 1000원, MANUAL 500원 적립
+        EarnPointRequest normalRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        EarnPointResponse normalResponse = pointService.earnPoint(normalRequest);
+
+        EarnPointRequest manualRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(500L)
+                .pointType(PointType.MANUAL)
+                .expiredAt(LocalDateTime.now().plusDays(20))
+                .build();
+        EarnPointResponse manualResponse = pointService.earnPoint(manualRequest);
+
+        // when: 600원 사용
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId("TEST-ORDER-003")
+                .amount(600L)
+                .build();
+        UsePointResponse useResponse = pointService.usePoint(useRequest);
+
+        // then: MANUAL 500원 먼저, 그 다음 NORMAL 100원 사용
+        assertThat(useResponse.getTotalUsedAmount()).isEqualTo(600L);
+        assertThat(useResponse.getTotalBalance()).isEqualTo(900L);
+        assertThat(useResponse.getUsedPoints()).hasSize(2);
+        
+        // MANUAL 먼저 사용
+        assertThat(useResponse.getUsedPoints().get(0).getPointNo()).isEqualTo(manualResponse.getPointNo());
+        assertThat(useResponse.getUsedPoints().get(0).getUsedAmount()).isEqualTo(500L);
+        
+        // 그 다음 NORMAL 사용
+        assertThat(useResponse.getUsedPoints().get(1).getPointNo()).isEqualTo(normalResponse.getPointNo());
+        assertThat(useResponse.getUsedPoints().get(1).getUsedAmount()).isEqualTo(100L);
+    }
+
+    @Test
+    @DisplayName("포인트 사용 - 만료일이 짧은 순서로 사용")
+    void usePoint_ExpirationOrder() {
+        // given: 만료일이 다른 NORMAL 포인트 2개 적립
+        EarnPointRequest longExpireRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(60))
+                .build();
+        EarnPointResponse longExpireResponse = pointService.earnPoint(longExpireRequest);
+
+        EarnPointRequest shortExpireRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(500L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(10))
+                .build();
+        EarnPointResponse shortExpireResponse = pointService.earnPoint(shortExpireRequest);
+
+        // when: 600원 사용
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId("TEST-ORDER-004")
+                .amount(600L)
+                .build();
+        UsePointResponse useResponse = pointService.usePoint(useRequest);
+
+        // then: 만료일이 짧은 포인트 먼저 사용
+        assertThat(useResponse.getTotalUsedAmount()).isEqualTo(600L);
+        assertThat(useResponse.getUsedPoints()).hasSize(2);
+        
+        // 만료일 짧은 것 먼저
+        assertThat(useResponse.getUsedPoints().get(0).getPointNo()).isEqualTo(shortExpireResponse.getPointNo());
+        assertThat(useResponse.getUsedPoints().get(0).getUsedAmount()).isEqualTo(500L);
+        
+        // 그 다음 만료일 긴 것
+        assertThat(useResponse.getUsedPoints().get(1).getPointNo()).isEqualTo(longExpireResponse.getPointNo());
+        assertThat(useResponse.getUsedPoints().get(1).getUsedAmount()).isEqualTo(100L);
+    }
+
+    @Test
+    @DisplayName("포인트 사용 취소 - 역순으로 복구")
+    void useCancel_ReverseOrder() {
+        // given: 포인트 적립 및 사용
+        EarnPointRequest normalRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        EarnPointResponse normalResponse = pointService.earnPoint(normalRequest);
+
+        EarnPointRequest manualRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(500L)
+                .pointType(PointType.MANUAL)
+                .expiredAt(LocalDateTime.now().plusDays(20))
+                .build();
+        EarnPointResponse manualResponse = pointService.earnPoint(manualRequest);
+
+        String orderId = "TEST-ORDER-005";
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(600L)
+                .build();
+        pointService.usePoint(useRequest);
+
+        // when: 300원 사용 취소
+        UseCancelRequest cancelRequest = UseCancelRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(300L)
+                .build();
+        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest);
+
+        // then: 역순으로 복구 (NORMAL 100원 + MANUAL 200원)
+        assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(300L);
+        assertThat(cancelResponse.getTotalBalance()).isEqualTo(1200L);
+        assertThat(cancelResponse.getCanceledPoints()).hasSize(2);
+        
+        // 역순으로 NORMAL 먼저 복구
+        assertThat(cancelResponse.getCanceledPoints().get(0).getPointNo()).isEqualTo(normalResponse.getPointNo());
+        assertThat(cancelResponse.getCanceledPoints().get(0).getCanceledAmount()).isEqualTo(100L);
+        assertThat(cancelResponse.getCanceledPoints().get(0).isExpired()).isFalse();
+        
+        // 그 다음 MANUAL 복구
+        assertThat(cancelResponse.getCanceledPoints().get(1).getPointNo()).isEqualTo(manualResponse.getPointNo());
+        assertThat(cancelResponse.getCanceledPoints().get(1).getCanceledAmount()).isEqualTo(200L);
+        assertThat(cancelResponse.getCanceledPoints().get(1).isExpired()).isFalse();
+    }
+
+    @Test
+    @DisplayName("포인트 사용 실패 - 잔액 부족")
+    void usePoint_Fail_InsufficientBalance() {
+        // given: 1000원만 적립
+        EarnPointRequest earnRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        pointService.earnPoint(earnRequest);
+
+        // when & then: 2000원 사용 시도 시 예외 발생
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId("TEST-ORDER-006")
+                .amount(2000L)
+                .build();
+
+        assertThatThrownBy(() -> pointService.usePoint(useRequest))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("포인트 잔액이 부족합니다");
+    }
+
+    @Test
+    @DisplayName("포인트 사용 취소 실패 - 사용 금액 초과")
+    void useCancel_Fail_ExceedUsedAmount() {
+        // given: 포인트 적립 및 사용
+        EarnPointRequest earnRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        pointService.earnPoint(earnRequest);
+
+        String orderId = "TEST-ORDER-007";
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(500L)
+                .build();
+        pointService.usePoint(useRequest);
+
+        // when & then: 사용한 금액보다 많은 취소 시도 시 예외 발생
+        UseCancelRequest cancelRequest = UseCancelRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(1000L)
+                .build();
+
+        assertThatThrownBy(() -> pointService.useCancel(cancelRequest))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("취소 금액이 사용 금액을 초과합니다");
+    }
+}
+
