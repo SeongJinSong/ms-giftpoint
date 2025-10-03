@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /**
- * 사용자별 총 포인트 잔액 집계 테이블
+ * 회원별 포인트 잔액 집계 테이블
  */
 @Getter
 @Setter
@@ -13,8 +13,8 @@ import lombok.*;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Entity
-@Table(name = "point_balance")
-public class PointBalance extends BaseTimeEntity {
+@Table(name = "member_point")
+public class MemberPoint extends BaseTimeEntity {
 
     // 회원 번호 (PK: mem_no)
     @Id
@@ -32,5 +32,3 @@ public class PointBalance extends BaseTimeEntity {
     public void increaseBalance(long amount) { this.pointBalance += amount; }
     public void decreaseBalance(long amount) { this.pointBalance -= amount; }
 }
-
-

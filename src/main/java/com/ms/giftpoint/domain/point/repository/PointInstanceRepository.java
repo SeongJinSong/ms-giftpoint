@@ -27,4 +27,21 @@ public interface PointInstanceRepository extends JpaRepository<PointInstance, Lo
            "ORDER BY p.pointType ASC, p.expiredAt ASC, p.pointNo ASC")
     List<PointInstance> findAvailablePointsForUse(@Param("memberNumber") Long memberNumber, 
                                                    @Param("now") LocalDateTime now);
+    
+    /**
+     * 만료된 포인트 조회 (Java 21 Structured Concurrency용)
+     */
+    List<PointInstance> findByExpiredAtBeforeAndPointBalanceGreaterThan(LocalDateTime expiredAt, Long minBalance);
+    
+    /**
+     * 만료된 포인트 건수 조회
+     */
+    Long countByExpiredAtBeforeAndPointBalanceGreaterThan(LocalDateTime expiredAt, Long minBalance);
+    
+    /**
+     * 만료된 포인트 총 금액 조회
+     */
+    @Query("SELECT COALESCE(SUM(p.pointBalance), 0) FROM PointInstance p WHERE p.expiredAt < :expiredAt AND p.pointBalance > :minBalance")
+    Long sumPointBalanceByExpiredAtBeforeAndPointBalanceGreaterThan(@Param("expiredAt") LocalDateTime expiredAt, 
+                                                                   @Param("minBalance") Long minBalance);
 }

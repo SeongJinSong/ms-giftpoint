@@ -1,10 +1,10 @@
 package com.ms.giftpoint.domain.point.service;
 
 import com.ms.giftpoint.domain.point.dto.*;
-import com.ms.giftpoint.domain.point.entity.PointBalance;
+import com.ms.giftpoint.domain.point.entity.MemberPoint;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.enums.PointType;
-import com.ms.giftpoint.domain.point.repository.PointBalanceRepository;
+import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
 import com.ms.giftpoint.domain.point.repository.PointTxHistoryRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +29,7 @@ class PointServiceTest {
     private PointService pointService;
 
     @Autowired
-    private PointBalanceRepository pointBalanceRepository;
+    private MemberPointRepository memberPointRepository;
 
     @Autowired
     private PointInstanceRepository pointInstanceRepository;
@@ -43,12 +43,12 @@ class PointServiceTest {
     void setUp() {
         // 테스트용 회원 생성
         testMemberNumber = 999L;
-        PointBalance testBalance = PointBalance.builder()
+        MemberPoint testBalance = MemberPoint.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .pointBalance(0L)
                 .build();
-        pointBalanceRepository.save(testBalance);
+        memberPointRepository.save(testBalance);
     }
 
     @Test

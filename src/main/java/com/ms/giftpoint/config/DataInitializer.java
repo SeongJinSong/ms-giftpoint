@@ -1,9 +1,9 @@
 package com.ms.giftpoint.config;
 
-import com.ms.giftpoint.domain.point.entity.PointBalance;
+import com.ms.giftpoint.domain.point.entity.MemberPoint;
 import com.ms.giftpoint.domain.point.entity.PointConfig;
 import com.ms.giftpoint.domain.point.enums.ConfigKey;
-import com.ms.giftpoint.domain.point.repository.PointBalanceRepository;
+import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import com.ms.giftpoint.domain.point.repository.PointConfigRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,7 +23,7 @@ import java.util.Arrays;
 public class DataInitializer implements CommandLineRunner {
 
     private final PointConfigRepository pointConfigRepository;
-    private final PointBalanceRepository pointBalanceRepository;
+    private final MemberPointRepository memberPointRepository;
 
     @Override
     public void run(String... args) {
@@ -61,22 +61,22 @@ public class DataInitializer implements CommandLineRunner {
      * point_balance 초기 데이터 입력 (테스트용 회원 1~5번)
      */
     private void initializePointBalance() {
-        if (pointBalanceRepository.count() > 0) {
+        if (memberPointRepository.count() > 0) {
             log.info("이미 회원 데이터가 존재합니다. point_balance 초기화를 스킵합니다.");
             return;
         }
 
         // 테스트용 회원 5명 생성 (회원번호 1~5)
         for (long memberNumber = 1; memberNumber <= 5; memberNumber++) {
-            PointBalance pointBalance = PointBalance.builder()
+            MemberPoint memberPoint = MemberPoint.builder()
                     .memberNumber(memberNumber)
                     .maxPointBalance(1000000L) // 기본 최대 보유 포인트
                     .pointBalance(0L) // 초기 잔액 0
                     .build();
-            pointBalanceRepository.save(pointBalance);
+            memberPointRepository.save(memberPoint);
         }
 
-        log.info("point_balance 초기화 완료: {} 건", pointBalanceRepository.count());
+        log.info("member_point 초기화 완료: {} 건", memberPointRepository.count());
     }
 
     private PointConfig createConfig(ConfigKey key, String value, String description) {
