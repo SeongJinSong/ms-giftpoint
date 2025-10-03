@@ -488,6 +488,39 @@ try {
 return pointInstanceRepository.sumAvailablePointBalanceByMemberNumber(memberNumber);
 ```
 
+#### 만료 포인트 정리 (1시간마다)
+매 시 정각 실행 (cron: `0 0 * * * *`)
+```java
+@Scheduled(cron = "0 0 * * * *")
+@Transactional
+public void cleanupExpiredPoints() {
+    // 만료된 포인트의 잔액을 0으로 정리 (디스크 공간 절약)
+    List<PointInstance> expiredPoints = pointInstanceRepository
+        .findByExpiredAtBeforeAndPointBalanceGreaterThan(LocalDateTime.now(), 0L);
+
+    for (PointInstance instance : expiredPoints) {
+        Long expiredAmount = instance.getPointBalance();
+        instance.setPointBalance(0L);
+        pointInstanceRepository.save(instance);
+
+        // 감사 로그: EXPIRED 거래 이력 기록 (음수)
+        PointTxHistory tx = PointTxHistory.builder()
+            .memberNumber(instance.getMemberNumber())
+            .orderId(instance.getOrderId())
+            .txType(TxType.EXPIRED)
+            .pointNo(instance.getPointNo())
+            .amount(-expiredAmount)
+            .build();
+        pointTxHistoryRepository.save(tx);
+    }
+}
+```
+
+**특징:**
+- 조회/사용 쿼리에서 이미 만료분을 제외하므로 동시성 이슈 없음
+- `member_point` 업데이트 없음 (Redis는 다음 조회 시 DB 기준으로 재계산)
+- 감사/감시 목적의 `EXPIRED` 이력만 남김
+
 ### 성능 최적화
 
 #### 1. DB 쿼리 최적화

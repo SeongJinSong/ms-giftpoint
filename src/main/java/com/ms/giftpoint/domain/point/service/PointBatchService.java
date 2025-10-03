@@ -114,7 +114,7 @@ public class PointBatchService {
     }
 
     /**
-     * 만료된 포인트 정리 배치 (매일 새벽 2시 실행)
+     * 만료된 포인트 정리 배치 (매 시 정각 실행)
      * - point_instance.point_balance를 0으로 업데이트 (디스크 공간 절약)
      * - point_tx_history에 EXPIRED 기록 (감사 로그)
      * - member_point.point_balance 차감
@@ -123,7 +123,7 @@ public class PointBatchService {
      *       이 배치는 단순히 이미 사용 불가능한 포인트를 정리하는 역할
      *       따라서 동시성 문제가 발생하지 않음 (조회 쿼리에서 이미 제외된 포인트만 처리)
      */
-    @Scheduled(cron = "0 0 2 * * *") // 매일 새벽 2시 실행
+    @Scheduled(cron = "0 0 * * * *") // 매 시 정각 실행
     @Transactional
     public void cleanupExpiredPoints() {
         log.info("=== 만료된 포인트 정리 배치 시작 ===");
