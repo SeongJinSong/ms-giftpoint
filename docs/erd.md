@@ -9,8 +9,7 @@
 
 ### 2. 포인트 타입 구분
 - `NORMAL`: 일반 적립 포인트
-- `MANUAL`: 관리자 수기 지급 포인트
-- `EVENT`: 특정 적립 행위로 생성된 포인트 (이벤트, 프로모션 등)
+- `MANUAL`: 관리자 수기 지급 및 이벤트 포인트 (우선 사용)
 
 ### 3. 포인트 추적 (1원 단위)
 - `point_tx_history`를 통해 모든 포인트 변동 내역 기록
@@ -19,8 +18,8 @@
 
 ### 4. 수기 지급 포인트 우선 사용
 - `point_type`으로 포인트 종류 구분
-- 포인트 사용 시 `ORDER BY point_type DESC, expired_at ASC`로 정렬
-  - MANUAL > EVENT > NORMAL 순서로 우선 사용
+- 포인트 사용 시 `ORDER BY point_type ASC, expired_at ASC`로 정렬
+  - MANUAL > NORMAL 순서로 우선 사용
   - 같은 타입 내에서는 만료일이 짧은 순서로 사용
 
 ### 5. 만료일 관리
@@ -58,7 +57,7 @@
 |--------|------|----------|------|
 | point_no | BIGINT | PK, AUTO_INCREMENT | 포인트 인스턴스 번호 |
 | mem_no | BIGINT | FK → point_balance.mem_no, NOT NULL | 회원번호 |
-| point_type | VARCHAR(20) | NOT NULL | 포인트 타입 (NORMAL, MANUAL, EVENT) |
+| point_type | VARCHAR(20) | NOT NULL | 포인트 타입 (NORMAL, MANUAL) |
 | point_init_balance | BIGINT | NOT NULL | 초기 지급 금액 |
 | point_balance | BIGINT | NOT NULL | 현재 남은 금액 |
 | order_id | VARCHAR(50) | | 주문번호 (주문으로 생성된 경우) |
@@ -67,8 +66,7 @@
 
 **포인트 타입**:
 - `NORMAL`: 일반 적립 포인트
-- `MANUAL`: 관리자 수기 지급 포인트
-- `EVENT`: 특정 적립 행위로 생성된 포인트
+- `MANUAL`: 관리자 수기 지급 및 이벤트 포인트
 
 **역할**:
 - 적립된 포인트를 개별 엔티티로 관리
@@ -142,8 +140,8 @@
 -- point_instance
 CREATE INDEX idx_point_instance_mem ON point_instance(mem_no);
 CREATE INDEX idx_point_instance_order ON point_instance(order_id);
--- 포인트 사용 시 사용 가능한 인스턴스 조회 (수기 지급 우선, 만료일 짧은 순)
-CREATE INDEX idx_point_instance_use ON point_instance(mem_no, point_type DESC, expired_at ASC, point_balance);
+-- 포인트 사용 시 사용 가능한 인스턴스 조회 (MANUAL > NORMAL 순서는 enum 순서와 동일)
+CREATE INDEX idx_point_instance_use ON point_instance(mem_no, point_type ASC, expired_at ASC, point_balance);
 -- 만료된 포인트 조회
 CREATE INDEX idx_point_instance_expired ON point_instance(expired_at, point_balance);
 
@@ -204,9 +202,9 @@ CREATE INDEX idx_tx_history_type ON point_tx_history(tx_type, created_at DESC);
    WHERE mem_no = ? 
      AND point_balance > 0 
      AND expired_at >= CURRENT_TIMESTAMP
-   ORDER BY point_type DESC, expired_at ASC;
+   ORDER BY point_type ASC, expired_at ASC;
    ```
-   - `point_type DESC`: MANUAL > EVENT > NORMAL 순서
+   - `point_type ASC`: MANUAL > NORMAL 순서
    - `expired_at ASC`: 만료일이 짧은 순서
 
 2. **여러 인스턴스에서 차례로 차감** (FIFO 방식):
