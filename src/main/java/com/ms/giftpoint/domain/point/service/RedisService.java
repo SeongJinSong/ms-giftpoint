@@ -34,4 +34,36 @@ public class RedisService {
     public void evictAllConfigs() {
         log.info("모든 설정값 캐시 무효화");
     }
+
+    /**
+     * 포인트 설정 캐시 무효화 (문자열 키)
+     */
+    public void evictConfigCache(String configKey) {
+        log.info("포인트 설정 캐시 무효화: {}", configKey);
+        redisTemplate.delete("pointConfig::" + configKey);
+    }
+
+    /**
+     * 모든 포인트 설정 캐시 무효화
+     */
+    public void evictAllConfigCache() {
+        log.info("모든 포인트 설정 캐시 무효화");
+        redisTemplate.delete("pointConfig::*");
+    }
+
+    /**
+     * 회원 포인트 캐시 무효화
+     */
+    @CacheEvict(value = {"memberPoint", "memberPointBalance", "memberPointMax"}, key = "#memberNumber")
+    public void evictMemberPointCache(Long memberNumber) {
+        log.info("회원 포인트 캐시 무효화: {}", memberNumber);
+    }
+
+    /**
+     * 모든 회원 포인트 캐시 무효화
+     */
+    @CacheEvict(value = {"memberPoint", "memberPointBalance", "memberPointMax"}, allEntries = true)
+    public void evictAllMemberPointCache() {
+        log.info("모든 회원 포인트 캐시 무효화");
+    }
 }
