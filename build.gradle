@@ -44,11 +44,19 @@ dependencies {
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'
     
-        // Spring Boot Starter Actuator - 모니터링 및 관리 엔드포인트
-        implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Spring Boot Starter Actuator - 모니터링 및 관리 엔드포인트
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
         
-        // Micrometer - 메트릭 수집을 위한 의존성
-        implementation 'io.micrometer:micrometer-registry-prometheus'
+    // Micrometer - 메트릭 수집을 위한 의존성
+    implementation 'io.micrometer:micrometer-registry-prometheus'
+    
+    // Micrometer Tracing - 분산 추적을 위한 의존성
+    implementation 'io.micrometer:micrometer-tracing-bridge-brave'
+    implementation 'io.zipkin.brave:brave'
+    
+    // Spring AOP - 관점 지향 프로그래밍
+    implementation 'org.springframework:spring-aop'
+    implementation 'org.aspectj:aspectjweaver'
 
     // Spring Boot Starter Test - 테스트 프레임워크
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
