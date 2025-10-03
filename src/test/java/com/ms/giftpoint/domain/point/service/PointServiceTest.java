@@ -322,5 +322,57 @@ class PointServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("취소 금액이 사용 금액을 초과합니다");
     }
+
+    @Test
+    @DisplayName("포인트 사용 취소 - 만료된 포인트는 신규 적립")
+    void useCancel_ExpiredPoint_NewEarn() {
+        // given: 포인트 적립
+        EarnPointRequest earnRequest = EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .build();
+        EarnPointResponse earnResponse = pointService.earnPoint(earnRequest);
+
+        // 포인트 사용
+        String orderId = "TEST-ORDER-008";
+        UsePointRequest useRequest = UsePointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(500L)
+                .build();
+        pointService.usePoint(useRequest);
+
+        // 강제로 만료일을 과거로 변경 (테스트용)
+        PointInstance pointInstance = pointInstanceRepository.findById(earnResponse.getPointNo()).orElseThrow();
+        pointInstance.setExpiredAt(LocalDateTime.now().minusDays(1)); // 어제 만료
+        pointInstanceRepository.save(pointInstance);
+
+        // when: 사용 취소 (만료된 포인트)
+        UseCancelRequest cancelRequest = UseCancelRequest.builder()
+                .memberNumber(testMemberNumber)
+                .orderId(orderId)
+                .amount(500L)
+                .build();
+        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest);
+
+        // then: 신규 적립 처리
+        assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(500L);
+        assertThat(cancelResponse.getTotalBalance()).isEqualTo(1000L); // 500원 잔액 + 500원 신규 적립
+        assertThat(cancelResponse.getCanceledPoints()).hasSize(1);
+        assertThat(cancelResponse.getCanceledPoints().get(0).isExpired()).isTrue(); // 만료되어 신규 적립
+        assertThat(cancelResponse.getCanceledPoints().get(0).getCanceledAmount()).isEqualTo(500L);
+        
+        // 신규 포인트 번호는 원본과 달라야 함
+        Long newPointNo = cancelResponse.getCanceledPoints().get(0).getPointNo();
+        assertThat(newPointNo).isNotEqualTo(earnResponse.getPointNo());
+        
+        // 신규 포인트 인스턴스 확인
+        PointInstance newPoint = pointInstanceRepository.findById(newPointNo).orElseThrow();
+        assertThat(newPoint.getInitialAmount()).isEqualTo(500L);
+        assertThat(newPoint.getPointBalance()).isEqualTo(500L);
+        assertThat(newPoint.getExpiredAt()).isAfter(LocalDateTime.now()); // 새로운 만료일
+    }
 }
 
