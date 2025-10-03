@@ -1,6 +1,6 @@
 package com.ms.giftpoint.domain.point.service;
 
-import com.ms.giftpoint.domain.point.dto.*;
+import com.ms.giftpoint.api.point.dto.*;
 import com.ms.giftpoint.domain.point.entity.MemberPoint;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.entity.PointTxHistory;

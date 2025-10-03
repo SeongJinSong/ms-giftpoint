@@ -1,6 +1,6 @@
 package com.ms.giftpoint.domain.point.entity;
 
-import com.ms.giftpoint.domain.common.BaseTimeEntity;
+import com.ms.giftpoint.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.*;
 

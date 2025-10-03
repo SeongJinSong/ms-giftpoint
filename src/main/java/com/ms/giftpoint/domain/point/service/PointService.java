@@ -1,11 +1,11 @@
 package com.ms.giftpoint.domain.point.service;
 
-import com.ms.giftpoint.domain.point.dto.EarnCancelResponse;
-import com.ms.giftpoint.domain.point.dto.EarnPointRequest;
-import com.ms.giftpoint.domain.point.dto.EarnPointResponse;
-import com.ms.giftpoint.domain.point.dto.UseCancelResponse;
-import com.ms.giftpoint.domain.point.dto.UsePointResponse;
-import com.ms.giftpoint.domain.point.exception.PointException;
+import com.ms.giftpoint.api.point.dto.EarnCancelResponse;
+import com.ms.giftpoint.api.point.dto.EarnPointRequest;
+import com.ms.giftpoint.api.point.dto.EarnPointResponse;
+import com.ms.giftpoint.api.point.dto.UseCancelResponse;
+import com.ms.giftpoint.api.point.dto.UsePointResponse;
+import com.ms.giftpoint.global.exception.PointException;
 import com.ms.giftpoint.domain.point.model.PointEarnCancel;
 import com.ms.giftpoint.domain.point.model.PointUse;
 import com.ms.giftpoint.domain.point.model.PointUseCancel;

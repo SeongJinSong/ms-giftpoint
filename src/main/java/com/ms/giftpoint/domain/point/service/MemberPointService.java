@@ -1,7 +1,7 @@
 package com.ms.giftpoint.domain.point.service;
 
-import com.ms.giftpoint.domain.point.dto.MemberPointResponse;
-import com.ms.giftpoint.domain.point.dto.MemberPointUpdateRequest;
+import com.ms.giftpoint.api.point.dto.MemberPointResponse;
+import com.ms.giftpoint.api.point.dto.MemberPointUpdateRequest;
 import com.ms.giftpoint.domain.point.entity.MemberPoint;
 import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import lombok.RequiredArgsConstructor;
