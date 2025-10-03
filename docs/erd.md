@@ -31,6 +31,12 @@
 - `member_point.point_max`로 회원별로 다른 제한 설정 가능
 - 하드코딩 없이 동적으로 관리
 
+### 7. Redis 기반 잔액 관리
+- **Write-Through**: 포인트 변경 시 Redis 즉시 업데이트
+- **Cache-Aside**: 조회 시 Redis 우선, 미스 시 DB 계산 후 캐시
+- **성능 최적화**: 실시간 잔액 조회 성능 향상
+- **데이터 일관성**: 배치를 통한 정합성 검증
+
 ---
 
 ## 테이블 설계
@@ -40,14 +46,13 @@
 |--------|------|----------|------|
 | mem_no | BIGINT | PK | 회원번호 (회원 팀 member 테이블 참조) |
 | point_max | BIGINT | NOT NULL | 개인별 보유 가능한 최대 금액 |
-| point_balance | BIGINT | NOT NULL, DEFAULT 0 | 현재 포인트 잔액 |
 | created_at | TIMESTAMP | NOT NULL | 생성일시 |
 | updated_at | TIMESTAMP | NOT NULL | 수정일시 |
 
 **역할**:
-- 회원별 포인트 잔액 관리 (집계 테이블)
 - 개인별 최대 보유 금액 제한 관리
-- 집계 성능 향상 (point_instance 합계 불필요)
+- 실제 잔액은 Redis Write-Through 방식으로 관리
+- DB 계산 시 `SUM(point_instance.point_balance)` 사용
 - 회원 팀의 member 테이블과 mem_no로 연동
 
 ---
@@ -177,7 +182,7 @@ CREATE INDEX idx_tx_history_type ON point_tx_history(tx_type, created_at DESC);
    - `expired_at` 설정 (적립일 + 지정 일수)
 5. **`point_tx_history` 기록**:
    - `tx_type = EARN`, `amount = 적립금액`
-6. **`member_point.point_balance` 증가**
+6. **Redis Write-Through**: 회원 잔액 증가
 
 ---
 
@@ -190,7 +195,7 @@ CREATE INDEX idx_tx_history_type ON point_tx_history(tx_type, created_at DESC);
 3. **`point_instance.point_balance`를 0으로 설정**
 4. **`point_tx_history` 기록**:
    - `tx_type = EARN_CANCEL`, `amount = 적립금액`
-5. **`member_point.point_balance` 감소**
+5. **Redis Write-Through**: 회원 잔액 감소
 
 ---
 
@@ -217,7 +222,7 @@ CREATE INDEX idx_tx_history_type ON point_tx_history(tx_type, created_at DESC);
 4. **`point_tx_history` 기록** (각 인스턴스마다):
    - `tx_type = USE`, `amount = -차감금액`, `order_id = 주문번호`, `tx_order = 순서`
 
-5. **`member_point.point_balance` 감소**
+5. **Redis Write-Through**: 회원 잔액 감소
 
 **예시**:
 - 사용 금액: 1200원
@@ -256,7 +261,7 @@ tx_no: 2, point_no: B, tx_type: USE, amount: -200, order_id: A1234, tx_order: 2
      - `expired_at`: 현재 시간 + `MIN_EXPIRE_DAYS` (최소 만료일)
    - `point_tx_history` 기록: `tx_type = EARN`, `amount = 취소금액`
 
-5. **`member_point.point_balance` 증가**
+5. **Redis Write-Through**: 회원 잔액 증가
 
 **예시**: C의 사용금액 1200원 중 1100원 부분 취소
 - A (1000원): 만료됨 → 신규 인스턴스 E 생성 (1000원)
@@ -272,7 +277,6 @@ tx_no: 2, point_no: B, tx_type: USE, amount: -200, order_id: A1234, tx_order: 2
 ├──────────────────────┤
 │ PK mem_no            │
 │    point_max         │
-│    point_balance     │
 │    created_at        │
 │    updated_at        │
 └──────────────────────┘
@@ -338,8 +342,8 @@ point_tx_history:
   tx_no: 1, mem_no: 1, point_no: 1
   tx_type: EARN, amount: 1000
 
-member_point:
-  point_balance: 0 → 1000
+Redis 잔액:
+  0 → 1000
 ```
 
 ---
@@ -355,8 +359,8 @@ point_tx_history:
   tx_no: 2, mem_no: 1, point_no: 2
   tx_type: EARN, amount: 500
 
-member_point:
-  point_balance: 1000 → 1500
+Redis 잔액:
+  1000 → 1500
 ```
 
 ---
@@ -374,8 +378,8 @@ point_tx_history:
   tx_no: 4, mem_no: 1, point_no: 2
   tx_type: USE, amount: -200, order_id: A1234
 
-member_point:
-  point_balance: 1500 → 300
+Redis 잔액:
+  1500 → 300
 ```
 
 ---
@@ -413,8 +417,8 @@ point_tx_history:
   tx_no: 6, mem_no: 1, point_no: 2
   tx_type: USE_CANCEL, amount: 100, order_id: A1234
 
-member_point:
-  point_balance: 300 → 1400
+Redis 잔액:
+  300 → 1400
 ```
 
 ---
@@ -484,8 +488,8 @@ ORDER BY expired_at ASC;
 - 일부 사용된 포인트는 적립 취소 불가
 
 ### 2. 데이터 무결성
-- `member_point.point_balance = SUM(point_instance.point_balance)` (항상 일치)
-- `member_point.point_balance = SUM(point_tx_history.amount WHERE tx_type IN ('EARN', 'EARN_CANCEL', 'USE', 'USE_CANCEL'))` (거래 이력과 일치)
+- `SUM(point_instance.point_balance) = SUM(point_tx_history.amount WHERE tx_type IN ('EARN', 'EARN_CANCEL', 'USE', 'USE_CANCEL', 'EXCEED_LIMIT'))` (거래 이력과 일치)
+- **Redis 잔액 = SUM(point_instance.point_balance)** (Write-Through 캐싱)
 - `point_instance.point_balance <= point_instance.point_init_balance` (항상 작거나 같음)
 - 만료된 포인트는 사용 불가 (`expired_at >= CURRENT_TIMESTAMP`)
 
