@@ -45,7 +45,7 @@ public class PointController {
     public ResponseEntity<EarnCancelResponse> earnCancel(@Valid @RequestBody EarnCancelRequest request) {
         log.info("포인트 적립 취소 API 호출: {}", request);
         
-        EarnCancelResponse response = pointService.earnCancel(request);
+        EarnCancelResponse response = pointService.earnCancel(request.toDomainModel());
         
         return ResponseEntity.ok(response);
     }
@@ -57,7 +57,7 @@ public class PointController {
     public ResponseEntity<UsePointResponse> usePoint(@Valid @RequestBody UsePointRequest request) {
         log.info("포인트 사용 API 호출: {}", request);
         
-        UsePointResponse response = pointService.usePoint(request);
+        UsePointResponse response = pointService.usePoint(request.toDomainModel());
         
         return ResponseEntity.ok(response);
     }
@@ -69,7 +69,7 @@ public class PointController {
     public ResponseEntity<UseCancelResponse> useCancel(@Valid @RequestBody UseCancelRequest request) {
         log.info("포인트 사용 취소 API 호출: {}", request);
         
-        UseCancelResponse response = pointService.useCancel(request);
+        UseCancelResponse response = pointService.useCancel(request.toDomainModel());
         
         return ResponseEntity.ok(response);
     }

@@ -1,5 +1,9 @@
 package com.ms.giftpoint.domain.point.dto;
 
+import com.ms.giftpoint.domain.point.model.MemberNumber;
+import com.ms.giftpoint.domain.point.model.OrderId;
+import com.ms.giftpoint.domain.point.model.PointAmount;
+import com.ms.giftpoint.domain.point.model.PointUseCancel;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -30,5 +34,16 @@ public class UseCancelRequest {
     @NotNull(message = "취소 금액은 필수입니다")
     @Min(value = 1, message = "취소 금액은 1원 이상이어야 합니다")
     private Long amount;
+
+    /**
+     * 도메인 모델로 변환
+     */
+    public PointUseCancel toDomainModel() {
+        return PointUseCancel.of(
+                MemberNumber.of(memberNumber),
+                OrderId.of(orderId),
+                PointAmount.of(amount)
+        );
+    }
 }
 

@@ -91,7 +91,7 @@ class PointServiceTest {
                 .memberNumber(testMemberNumber)
                 .pointNo(earnResponse.getPointNo())
                 .build();
-        EarnCancelResponse cancelResponse = pointService.earnCancel(cancelRequest);
+        EarnCancelResponse cancelResponse = pointService.earnCancel(cancelRequest.toDomainModel());
 
         // then
         assertThat(cancelResponse.getCanceledAmount()).isEqualTo(5000L);
@@ -119,7 +119,7 @@ class PointServiceTest {
                 .orderId("TEST-ORDER-002")
                 .amount(1000L)
                 .build();
-        pointService.usePoint(useRequest);
+        pointService.usePoint(useRequest.toDomainModel());
 
         // when & then: 적립 취소 시도 시 예외 발생
         EarnCancelRequest cancelRequest = EarnCancelRequest.builder()
@@ -127,7 +127,7 @@ class PointServiceTest {
                 .pointNo(earnResponse.getPointNo())
                 .build();
 
-        assertThatThrownBy(() -> pointService.earnCancel(cancelRequest))
+        assertThatThrownBy(() -> pointService.earnCancel(cancelRequest.toDomainModel()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("이미 사용된 포인트는 취소할 수 없습니다");
     }
@@ -158,7 +158,7 @@ class PointServiceTest {
                 .orderId("TEST-ORDER-003")
                 .amount(600L)
                 .build();
-        UsePointResponse useResponse = pointService.usePoint(useRequest);
+        UsePointResponse useResponse = pointService.usePoint(useRequest.toDomainModel());
 
         // then: MANUAL 500원 먼저, 그 다음 NORMAL 100원 사용
         assertThat(useResponse.getTotalUsedAmount()).isEqualTo(600L);
@@ -200,7 +200,7 @@ class PointServiceTest {
                 .orderId("TEST-ORDER-004")
                 .amount(600L)
                 .build();
-        UsePointResponse useResponse = pointService.usePoint(useRequest);
+        UsePointResponse useResponse = pointService.usePoint(useRequest.toDomainModel());
 
         // then: 만료일이 짧은 포인트 먼저 사용
         assertThat(useResponse.getTotalUsedAmount()).isEqualTo(600L);
@@ -241,7 +241,7 @@ class PointServiceTest {
                 .orderId(orderId)
                 .amount(600L)
                 .build();
-        pointService.usePoint(useRequest);
+        pointService.usePoint(useRequest.toDomainModel());
 
         // when: 300원 사용 취소
         UseCancelRequest cancelRequest = UseCancelRequest.builder()
@@ -249,7 +249,7 @@ class PointServiceTest {
                 .orderId(orderId)
                 .amount(300L)
                 .build();
-        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest);
+        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest.toDomainModel());
 
         // then: 역순으로 복구 (NORMAL 100원 + MANUAL 200원)
         assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(300L);
@@ -286,7 +286,7 @@ class PointServiceTest {
                 .amount(2000L)
                 .build();
 
-        assertThatThrownBy(() -> pointService.usePoint(useRequest))
+        assertThatThrownBy(() -> pointService.usePoint(useRequest.toDomainModel()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("포인트 잔액이 부족합니다");
     }
@@ -309,7 +309,7 @@ class PointServiceTest {
                 .orderId(orderId)
                 .amount(500L)
                 .build();
-        pointService.usePoint(useRequest);
+        pointService.usePoint(useRequest.toDomainModel());
 
         // when & then: 사용한 금액보다 많은 취소 시도 시 예외 발생
         UseCancelRequest cancelRequest = UseCancelRequest.builder()
@@ -318,7 +318,7 @@ class PointServiceTest {
                 .amount(1000L)
                 .build();
 
-        assertThatThrownBy(() -> pointService.useCancel(cancelRequest))
+        assertThatThrownBy(() -> pointService.useCancel(cancelRequest.toDomainModel()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("취소 금액이 사용 금액을 초과합니다");
     }
@@ -342,7 +342,7 @@ class PointServiceTest {
                 .orderId(orderId)
                 .amount(500L)
                 .build();
-        pointService.usePoint(useRequest);
+        pointService.usePoint(useRequest.toDomainModel());
 
         // 강제로 만료일을 과거로 변경 (테스트용)
         PointInstance pointInstance = pointInstanceRepository.findById(earnResponse.getPointNo()).orElseThrow();
@@ -355,7 +355,7 @@ class PointServiceTest {
                 .orderId(orderId)
                 .amount(500L)
                 .build();
-        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest);
+        UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest.toDomainModel());
 
         // then: 신규 적립 처리
         assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(500L);
