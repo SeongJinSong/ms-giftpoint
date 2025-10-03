@@ -223,11 +223,14 @@ public class PointService {
             throw new IllegalArgumentException("포인트 소유자가 아닙니다");
         }
 
-        // 3. 사용 여부 확인 (초기 금액과 현재 잔액 비교)
-        if (!pointInstance.getInitialAmount().equals(pointInstance.getPointBalance())) {
+        // 3. 사용 여부 확인 (USE 거래 이력 확인)
+        // 트리밍(EXCEED_LIMIT)과 사용(USE)을 구분하여 검증
+        List<PointTxHistory> useHistory = pointTxHistoryRepository
+                .findByPointNoAndTxTypeOrderByCreatedAtDesc(pointInstance.getPointNo(), TxType.USE);
+        
+        if (!useHistory.isEmpty()) {
             throw new IllegalArgumentException(
-                    "이미 사용된 포인트는 취소할 수 없습니다. 초기금액=" + pointInstance.getInitialAmount() 
-                    + ", 현재잔액=" + pointInstance.getPointBalance());
+                    "이미 사용된 포인트는 취소할 수 없습니다. 사용 이력: " + useHistory.size() + "건");
         }
 
         // 4. 회원 포인트 잔액 조회
@@ -236,35 +239,35 @@ public class PointService {
                         "존재하지 않는 회원입니다: " + command.getMemberNumber()));
 
         // 5. 포인트 인스턴스 잔액을 0으로 설정 (취소 처리)
-        Long canceledAmount = pointInstance.getInitialAmount();
+        // 실제 적립된 금액만 취소 (EXCEED_LIMIT으로 트리밍된 경우 고려)
+        Long actualEarnedAmount = pointInstance.getPointBalance(); // 트리밍 후 실제 남은 금액
         pointInstance.setPointBalance(0L);
         pointInstanceRepository.save(pointInstance);
 
-        // 6. 취소 거래 이력 기록 (음수로 기록)
-        // 적립 취소는 잔액 감소이므로 음수로 기록 (maxBalance 검증 불필요, 감소만 하므로)
+        // 6. 취소 거래 이력 기록 (실제 적립된 금액만큼 음수로 기록)
         PointTxHistory cancelTxHistory = PointTxHistory.builder()
                 .memberNumber(command.getMemberNumber().getValue())
                 .orderId(pointInstance.getOrderId())
                 .txType(TxType.EARN_CANCEL)
                 .txOrder(null) // 적립 취소도 순서 없음
                 .pointNo(command.getPointNumber().getValue())
-                .amount(-canceledAmount) // 취소 금액으로 음수 기록
+                .amount(-actualEarnedAmount) // 실제 적립된 금액만큼 음수 기록
                 .build();
         pointTxHistoryRepository.save(cancelTxHistory);
 
-        // 7. Redis Write-Through: 잔액 감소 (적립 취소)
+        // 7. Redis Write-Through: 실제 적립된 금액만 차감
         Long currentBalance = memberPointService.getMemberPointBalance(command.getMemberNumber().getValue());
-        Long newBalance = currentBalance - canceledAmount;
+        Long newBalance = currentBalance - actualEarnedAmount;
         redisService.setMemberBalance(command.getMemberNumber().getValue(), newBalance);
 
-        log.info("포인트 적립 취소 완료: 포인트번호={}, 취소금액={}, 총잔액={}", 
-                command.getPointNumber(), canceledAmount, newBalance);
+        log.info("포인트 적립 취소 완료: 포인트번호={}, 실제취소금액={}, 총잔액={}", 
+                command.getPointNumber(), actualEarnedAmount, newBalance);
 
         return EarnCancelResponse.builder()
                 .txNo(cancelTxHistory.getTxNo())
                 .memberNumber(command.getMemberNumber().getValue())
                 .pointNo(command.getPointNumber().getValue())
-                .canceledAmount(canceledAmount)
+                .canceledAmount(actualEarnedAmount) // 실제 적립된 금액 반환
                 .totalBalance(newBalance)
                 .canceledAt(cancelTxHistory.getCreatedAt())
                 .build();

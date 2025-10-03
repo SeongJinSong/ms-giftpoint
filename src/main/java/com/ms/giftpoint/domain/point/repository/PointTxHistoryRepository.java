@@ -22,6 +22,11 @@ public interface PointTxHistoryRepository extends JpaRepository<PointTxHistory, 
     List<PointTxHistory> findByMemberNumberAndTxTypeOrderByCreatedAtDesc(Long memberNumber, TxType txType);
     
     /**
+     * 특정 포인트 인스턴스의 특정 거래 유형 이력 조회
+     */
+    List<PointTxHistory> findByPointNoAndTxTypeOrderByCreatedAtDesc(Long pointNo, TxType txType);
+    
+    /**
      * 특정 회원의 거래 금액 합계 (데이터 정합성 체크용)
      * EARN, EARN_CANCEL, USE, USE_CANCEL, EXCEED_LIMIT의 amount 합계
      */

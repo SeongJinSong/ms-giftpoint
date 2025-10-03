@@ -41,18 +41,25 @@ class PointServiceTest {
     @Autowired
     private PointTxHistoryRepository pointTxHistoryRepository;
 
+    @Autowired
+    private MemberPointService memberPointService;
+
+    @Autowired
+    private RedisService redisService;
+
     private Long testMemberNumber;
 
     @BeforeEach
     void setUp() {
-        // 테스트용 회원 생성
-        testMemberNumber = 999L;
+        // 테스트용 회원 생성 (테스트마다 고유 번호로 격리)
+        testMemberNumber = System.currentTimeMillis() % 1_000_000 + 100_000; // 충돌 방지
         MemberPoint testBalance = MemberPoint.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
-                .pointBalance(0L)
                 .build();
         memberPointRepository.save(testBalance);
+        // Redis 초기화
+        redisService.deleteMemberBalance(testMemberNumber);
     }
 
     @Test
@@ -383,14 +390,25 @@ class PointServiceTest {
     @DisplayName("개인별 최대 보유 포인트 한도 초과 시 조정 처리")
     void testMaxBalanceExceeded() {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정
-        Long testMemberNumber = 1L;
+        Long testMemberNumber = this.testMemberNumber + 1; // 고유 회원
+        // 회원 보장 생성
+        memberPointRepository.save(MemberPoint.builder()
+                .memberNumber(testMemberNumber)
+                .maxPointBalance(1000000L)
+                .build());
         MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
         memberPoint.setMaxPointBalance(1000L);
         memberPointRepository.save(memberPoint);
+        redisService.deleteMemberBalance(testMemberNumber);
 
-        // 현재 잔액이 500원이라고 가정
-        memberPoint.setPointBalance(500L);
-        memberPointRepository.save(memberPoint);
+        // 현재 잔액 500원 상태 만들기
+        pointService.earnPoint(EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(500L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .orderId("ORDER_PREP_MAX")
+                .build());
 
         // when: 1000원 적립 시도 (총 1500원이 되어 한도 초과)
         EarnPointRequest request = EarnPointRequest.builder()
@@ -403,35 +421,44 @@ class PointServiceTest {
 
         EarnPointResponse response = pointService.earnPoint(request);
 
-        // then: 조정된 금액만 적립 (500원만 적립되어 총 1000원)
-        assertThat(response.getAmount()).isEqualTo(500L); // 조정된 금액
-        assertThat(response.getTotalBalance()).isEqualTo(1000L); // 최대 한도
+        // then: 사후 트리밍으로 총 잔액은 최대 한도인 1000원
+        assertThat(response.getTotalBalance()).isEqualTo(1000L);
 
-        // 회원 포인트 잔액 확인
-        MemberPoint updatedMemberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint.getPointBalance()).isEqualTo(1000L);
-        assertThat(updatedMemberPoint.getMaxPointBalance()).isEqualTo(1000L);
+        // 회원 포인트 잔액 확인 (Redis/DB 기반)
+        Long balance = memberPointService.getMemberPointBalance(testMemberNumber);
+        assertThat(balance).isEqualTo(1000L);
+        MemberPoint updatedMemberPoint1 = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        assertThat(updatedMemberPoint1.getMaxPointBalance()).isEqualTo(1000L);
 
         // EXCEED_LIMIT 거래 이력 확인 (Java 21 SequencedCollection 활용)
         SequencedCollection<PointTxHistory> exceedLimitHistories = pointTxHistoryRepository
                 .findByMemberNumberAndTxTypeOrderByCreatedAtDesc(testMemberNumber, TxType.EXCEED_LIMIT);
-        assertThat(exceedLimitHistories).hasSize(1);
-        assertThat(exceedLimitHistories.getFirst().getAmount()).isEqualTo(-500L); // 초과 금액만큼 음수로 기록
-        
-        // SequencedCollection의 장점: 순서가 보장된 컬렉션에서 첫 번째/마지막 요소 접근
-        PointTxHistory firstExceedHistory = exceedLimitHistories.getFirst();
-        assertThat(firstExceedHistory.getTxType()).isEqualTo(TxType.EXCEED_LIMIT);
+        long sumExceeded = exceedLimitHistories.stream().mapToLong(PointTxHistory::getAmount).sum();
+        assertThat(sumExceeded).isEqualTo(-500L);
     }
 
     @Test
     @DisplayName("적립 취소 시 최대 보유 포인트 한도 초과 처리")
     void testEarnCancelMaxBalanceExceeded() {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정하고 이미 1000원 보유
-        Long testMemberNumber = 1L;
+        Long testMemberNumber = this.testMemberNumber + 2;
+        memberPointRepository.save(MemberPoint.builder()
+                .memberNumber(testMemberNumber)
+                .maxPointBalance(1000000L)
+                .build());
         MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
         memberPoint.setMaxPointBalance(1000L);
-        memberPoint.setPointBalance(1000L);
         memberPointRepository.save(memberPoint);
+        redisService.deleteMemberBalance(testMemberNumber);
+
+        // 잔액 1000원 상태 만들기: 1000원 적립
+        pointService.earnPoint(EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(1000L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .orderId("ORDER_PREP")
+                .build());
 
         // 500원 적립 (한도 초과로 0원만 적립됨)
         EarnPointRequest earnRequest = EarnPointRequest.builder()
@@ -442,8 +469,11 @@ class PointServiceTest {
                 .orderId("ORDER_EARN_CANCEL_TEST")
                 .build();
         EarnPointResponse earnResponse = pointService.earnPoint(earnRequest);
+        
+        // 실제 적립된 금액 확인
+        PointInstance pointInstance = pointInstanceRepository.findById(earnResponse.getPointNo()).orElseThrow();
 
-        // when: 적립 취소 시도 (0원을 다시 돌려주면 여전히 1000원)
+        // when: 적립 취소 시도
         EarnCancelRequest cancelRequest = EarnCancelRequest.builder()
                 .memberNumber(testMemberNumber)
                 .pointNo(earnResponse.getPointNo())
@@ -451,23 +481,30 @@ class PointServiceTest {
 
         EarnCancelResponse cancelResponse = pointService.earnCancel(cancelRequest.toDomainModel());
 
-        // then: 조정된 금액만 취소 처리
-        assertThat(cancelResponse.getCanceledAmount()).isEqualTo(0L); // 한도 초과로 조정된 금액은 0
-        assertThat(cancelResponse.getTotalBalance()).isEqualTo(1000L); // 최대 한도 유지
+        // then: 실제 적립된 금액만 취소 (새 포인트 인스턴스 500원 취소)
+        assertThat(cancelResponse.getCanceledAmount()).isEqualTo(500L); // 새 포인트 인스턴스 500원
+        
+        // 적립 취소 후 잔액: 1000원 - 500원 = 500원
+        assertThat(cancelResponse.getTotalBalance()).isEqualTo(500L);
 
         // 회원 포인트 잔액 확인
-        MemberPoint updatedMemberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint.getPointBalance()).isEqualTo(1000L);
+        Long balanceAfter = memberPointService.getMemberPointBalance(testMemberNumber);
+        assertThat(balanceAfter).isEqualTo(500L);
     }
 
     @Test
     @DisplayName("사용 취소 시 최대 보유 포인트 한도 초과 처리")
     void testUseCancelMaxBalanceExceeded() {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정
-        Long testMemberNumber = 1L;
+        Long testMemberNumber = this.testMemberNumber + 4;
+        memberPointRepository.save(MemberPoint.builder()
+                .memberNumber(testMemberNumber)
+                .maxPointBalance(1000000L)
+                .build());
         MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
         memberPoint.setMaxPointBalance(1000L);
         memberPointRepository.save(memberPoint);
+        redisService.deleteMemberBalance(testMemberNumber);
 
         // 500원 적립
         EarnPointRequest earnRequest = EarnPointRequest.builder()
@@ -486,7 +523,7 @@ class PointServiceTest {
                 .build();
         pointService.usePoint(useRequest.toDomainModel());
 
-        // when: 사용 취소 시도 (500원을 다시 돌려주면 1000원이 되어 한도 초과)
+        // when: 사용 취소 시도 (복구 → 트리밍 순서 적용)
         UseCancelRequest cancelRequest = UseCancelRequest.builder()
                 .memberNumber(testMemberNumber)
                 .orderId("ORDER_USE_CANCEL_TEST")
@@ -495,22 +532,34 @@ class PointServiceTest {
 
         UseCancelResponse cancelResponse = pointService.useCancel(cancelRequest.toDomainModel());
 
-        // then: 500원 취소되어 잔액 500원
+        // then: 500원 복구 후 트리밍 적용으로 최종 잔액은 한도 내 유지
         assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(500L);
-        // 회원 포인트 잔액은 500원 (적립 500 - 사용 500 + 취소 500 = 500)
-        MemberPoint updatedMemberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint.getPointBalance()).isEqualTo(500L);
+        Long balance3 = memberPointService.getMemberPointBalance(testMemberNumber);
+        assertThat(balance3).isEqualTo(500L); // 복구 후 트리밍으로 500원 유지
     }
 
     @Test
     @DisplayName("개인별 최대 보유 포인트 한도 내에서 정상 처리")
     void testMaxBalanceWithinLimit() {
         // given: 회원의 최대 보유 포인트를 2000원으로 설정
-        Long testMemberNumber = 1L;
+        Long testMemberNumber = this.testMemberNumber + 3;
+        memberPointRepository.save(MemberPoint.builder()
+                .memberNumber(testMemberNumber)
+                .maxPointBalance(1000000L)
+                .build());
         MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
         memberPoint.setMaxPointBalance(2000L);
-        memberPoint.setPointBalance(500L);
         memberPointRepository.save(memberPoint);
+        redisService.deleteMemberBalance(testMemberNumber);
+
+        // 현재 잔액 500원 상태 만들기
+        pointService.earnPoint(EarnPointRequest.builder()
+                .memberNumber(testMemberNumber)
+                .amount(500L)
+                .pointType(PointType.NORMAL)
+                .expiredAt(LocalDateTime.now().plusDays(30))
+                .orderId("ORDER_PREP2")
+                .build());
 
         // when: 1000원 적립 시도 (총 1500원으로 한도 내)
         EarnPointRequest request = EarnPointRequest.builder()
@@ -528,9 +577,10 @@ class PointServiceTest {
         assertThat(response.getTotalBalance()).isEqualTo(1500L);
 
         // 회원 포인트 잔액 확인
-        MemberPoint updatedMemberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint.getPointBalance()).isEqualTo(1500L);
-        assertThat(updatedMemberPoint.getMaxPointBalance()).isEqualTo(2000L);
+        Long balance4 = memberPointService.getMemberPointBalance(testMemberNumber);
+        assertThat(balance4).isEqualTo(1500L);
+        MemberPoint updatedMemberPoint2 = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        assertThat(updatedMemberPoint2.getMaxPointBalance()).isEqualTo(2000L);
     }
 }
 
