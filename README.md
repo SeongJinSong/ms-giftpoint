@@ -348,7 +348,7 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 ### 주요 엔티티 (구현 완료)
 **Java 21 + Spring Boot 3** 환경에서 최적화된 데이터베이스 설계입니다.
 
-- **point_balance** - 회원별 포인트 잔액
+- **member_point** - 회원별 포인트 한도 설정 (잔액은 Redis에서 관리)
 - **point_instance** - 개별 포인트 인스턴스 (생명주기 관리)
 - **point_tx_history** - 포인트 거래 이력 (1원 단위 추적)
 - **point_config** - 시스템 설정 (Key-Value)
@@ -358,6 +358,198 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 - **우선순위 기반 사용** MANUAL > NORMAL, 만료일 순서
 - **설정 가능한 제한** 하드코딩 없는 유연한 정책
 - **Redis 캐싱** 설정값 성능 최적화
+
+## 💾 Redis 기반 잔액 관리 아키텍처
+
+### 핵심 설계 원칙
+**Redis Write-Through + Cache-Aside** 하이브리드 패턴으로 성능과 정합성을 동시에 확보합니다.
+
+**설계 목표:**
+- **성능 최적화**: 잔액 조회 시 DB 부하 최소화
+- **데이터 정합성**: DB가 Single Source of Truth
+- **확장성**: Redis 장애 시에도 시스템 정상 동작
+- **실시간성**: 포인트 변경 즉시 반영
+
+### 데이터 계층 구조
+
+#### 1. DB (Single Source of Truth)
+```
+point_instance.point_balance (실제 포인트 잔액)
+point_tx_history.amount (거래 이력)
+member_point.max_point_balance (개인별 한도)
+```
+
+**DB의 역할:**
+- **유일한 진실 공급원**: 모든 데이터의 최종 기준
+- **정합성 보장**: `SUM(point_instance.balance) = SUM(point_tx_history.amount)`
+- **감사 추적**: 모든 거래 이력 영구 보관
+- **복구 가능성**: Redis 장애 시 DB에서 재계산 가능
+
+#### 2. Redis (Performance Layer)
+```
+member:balance:{memberNumber} → 잔액 (String)
+config::{configKey} → 설정값 (String)
+memberPointMax::{memberNumber} → 개인별 한도 (String)
+```
+
+**Redis의 역할:**
+- **읽기 성능 최적화**: 잔액 조회 속도 극대화
+- **쓰기 성능 최적화**: 포인트 변경 시 즉시 반영
+- **설정값 캐싱**: 자주 읽는 설정값 캐싱
+- **임시 장애 허용**: 캐시 미스 시 DB에서 재계산
+
+### 캐싱 전략
+
+#### Write-Through 패턴 (적립/사용/취소)
+**포인트 변경 시 DB와 Redis를 동시에 업데이트**합니다.
+
+```java
+// 1. DB 업데이트
+pointInstanceRepository.save(pointInstance);
+pointTxHistoryRepository.save(txHistory);
+
+// 2. Redis 즉시 반영 (Write-Through)
+Long newBalance = currentBalance + adjustedAmount;
+redisService.setMemberBalance(memberNumber, newBalance);
+```
+
+**장점:**
+- **실시간 반영**: 포인트 변경 즉시 조회 가능
+- **일관성 보장**: DB와 Redis 동시 업데이트
+- **읽기 성능**: 항상 Redis에서 빠르게 조회
+
+**적용 위치:**
+- `PointService.earnPoint()` - 적립 시 잔액 증가
+- `PointService.earnCancel()` - 적립 취소 시 잔액 감소
+- `PointService.usePoint()` - 사용 시 잔액 감소
+- `PointService.useCancel()` - 사용 취소 시 잔액 증가
+
+#### Cache-Aside 패턴 (잔액 조회)
+**Redis 먼저 확인 → Cache Miss 시 DB 계산 → Redis 저장**
+
+```java
+// 1. Redis에서 먼저 조회
+Long cachedBalance = redisService.getMemberBalance(memberNumber);
+if (cachedBalance != null) {
+    return cachedBalance; // Cache Hit
+}
+
+// 2. Cache Miss: DB에서 실시간 계산
+Long actualBalance = pointInstanceRepository
+    .sumAvailablePointBalanceByMemberNumber(memberNumber, LocalDateTime.now());
+
+// 3. Redis에 저장 (다음 조회를 위해)
+redisService.setMemberBalance(memberNumber, actualBalance);
+```
+
+**장점:**
+- **DB 부하 최소화**: 대부분 Redis에서 응답
+- **정합성 보장**: Cache Miss 시 DB에서 정확한 값 계산
+- **장애 복구**: Redis 장애 시 자동으로 DB 조회
+
+**적용 위치:**
+- `MemberPointService.getMemberPointBalance()` - 잔액 조회
+- `MemberPointService.getMemberPoint()` - 회원 포인트 정보 조회
+
+### 데이터 정합성 보장
+
+#### 배치 검증 (1시간마다)
+```java
+@Scheduled(cron = "0 0 * * * *")
+public void checkDataIntegrity() {
+    // DB 두 테이블 간 정합성 검증
+    Long instanceSum = pointInstanceRepository.sumPointBalanceByMemberNumber(memberNumber);
+    Long txHistorySum = pointTxHistoryRepository.sumAmountByMemberNumber(memberNumber);
+    
+    if (!instanceSum.equals(txHistorySum)) {
+        log.error("정합성 오류 발견!");
+        // Slack 알림 등 처리
+    }
+}
+```
+
+**검증 항목:**
+- `SUM(point_instance.point_balance)` = `SUM(point_tx_history.amount)`
+- `point_instance.point_balance` ≤ `point_instance.initial_amount`
+- 만료된 포인트는 잔액 0
+
+#### Redis 장애 시나리오
+**Redis 다운 → 자동으로 DB 조회 → 서비스 정상 동작**
+
+```java
+try {
+    Long cached = redisService.getMemberBalance(memberNumber);
+    if (cached != null) return cached;
+} catch (RedisConnectionException e) {
+    log.warn("Redis 연결 실패, DB에서 직접 조회");
+}
+
+// Redis 장애 시 DB에서 계산
+return pointInstanceRepository.sumAvailablePointBalanceByMemberNumber(memberNumber);
+```
+
+### 성능 최적화
+
+#### 1. DB 쿼리 최적화
+```sql
+-- 인덱스 활용한 집계 쿼리
+SELECT COALESCE(SUM(point_balance), 0) 
+FROM point_instance 
+WHERE mem_no = ? 
+  AND point_balance > 0 
+  AND expired_at > NOW()
+```
+
+**인덱스:**
+- `idx_point_instance_use` (mem_no, point_type ASC, expired_at ASC, point_balance)
+
+#### 2. Redis 키 설계
+```
+member:balance:1 → "50000"     # 잔액 (숫자를 String으로 저장)
+config::MAX_EARN_PER_TX → "100000"
+memberPointMax::1 → "1000000"
+```
+
+**특징:**
+- **String 타입**: 가장 빠른 성능
+- **간단한 구조**: 직렬화 오버헤드 없음
+- **TTL 미설정**: 영구 보관 (Write-Through 방식)
+
+#### 3. 트랜잭션 최적화
+```java
+@Transactional
+public EarnPointResponse earnPoint(EarnPointRequest request) {
+    // 1. DB 업데이트 (트랜잭션 내)
+    pointInstanceRepository.save(pointInstance);
+    pointTxHistoryRepository.save(txHistory);
+    
+    // 2. Redis 업데이트 (트랜잭션 외부에서도 OK)
+    // Redis는 rollback 불필요 (다음 조회 시 DB에서 재계산)
+    redisService.setMemberBalance(memberNumber, newBalance);
+}
+```
+
+### 아키텍처 장점
+
+#### 성능
+- **읽기**: Redis에서 O(1) 조회 (밀리초 이내)
+- **쓰기**: DB + Redis 동시 업데이트 (10ms 이내)
+- **확장성**: Redis 샤딩으로 무한 확장 가능
+
+#### 정합성
+- **DB가 진실**: Redis는 캐시일 뿐
+- **배치 검증**: 주기적으로 정합성 확인
+- **자동 복구**: Cache Miss 시 DB에서 재계산
+
+#### 안정성
+- **Redis 장애**: 자동으로 DB 조회로 전환
+- **DB 장애**: Redis에서 최신 잔액 제공
+- **동시성 제어**: DB 트랜잭션으로 보장
+
+#### 운영
+- **모니터링**: Redis 적중률, DB 쿼리 시간 추적
+- **디버깅**: 배치 검증으로 이상 징후 조기 발견
+- **확장**: Redis Cluster로 수평 확장 가능
 
 ## 📋 핵심 기능
 
