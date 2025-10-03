@@ -28,12 +28,6 @@ public class PointConfig extends BaseTimeEntity {
 
     @Column(name = "description", length = 255)
     private String description;
-
-    public ConfigKey getConfigKey() { return configKey; }
-    public String getConfigValue() { return configValue; }
-    public String getDescription() { return description; }
-
-    public void setValue(String newValue) { this.configValue = newValue; }
 }
 
 
