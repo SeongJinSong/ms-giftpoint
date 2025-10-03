@@ -58,11 +58,12 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * point_balance 초기 데이터 입력 (테스트용 회원 1~5번)
+     * member_point 초기 데이터 입력 (테스트용 회원 1~5번)
+     * - pointBalance 제거됨: 실제 잔액은 point_instance에서 실시간 계산
      */
     private void initializePointBalance() {
         if (memberPointRepository.count() > 0) {
-            log.info("이미 회원 데이터가 존재합니다. point_balance 초기화를 스킵합니다.");
+            log.info("이미 회원 데이터가 존재합니다. member_point 초기화를 스킵합니다.");
             return;
         }
 
@@ -71,7 +72,6 @@ public class DataInitializer implements CommandLineRunner {
             MemberPoint memberPoint = MemberPoint.builder()
                     .memberNumber(memberNumber)
                     .maxPointBalance(1000000L) // 기본 최대 보유 포인트
-                    .pointBalance(0L) // 초기 잔액 0
                     .build();
             memberPointRepository.save(memberPoint);
         }

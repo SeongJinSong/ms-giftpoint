@@ -84,7 +84,7 @@ public class MemberPointController {
     public ResponseEntity<Long> getMemberPointBalance(@PathVariable Long memberNumber) {
         log.info("회원 포인트 잔액 조회 API 호출: {}", memberNumber);
         
-        Optional<Long> balance = memberPointService.getMemberPointBalance(memberNumber);
+        Optional<Long> balance = Optional.of(memberPointService.getMemberPointBalance(memberNumber));
 
         return balance.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
 

@@ -34,8 +34,8 @@ public class PointBatchService {
 
     /**
      * 데이터 정합성 체크 배치 (1시간마다 실행)
-     * - member_point.point_balance = SUM(point_instance.point_balance)
-     * - member_point.point_balance = SUM(point_tx_history.amount WHERE tx_type IN ('EARN', 'EARN_CANCEL', 'USE', 'USE_CANCEL', 'EXCEED_LIMIT'))
+     * - SUM(point_instance.point_balance) = SUM(point_tx_history.amount)
+     * - member_point.point_balance는 제거되었으므로 위 두 값만 비교
      *
      * 실무에서는 이 배치가 여러 서버에서 중복 실행되지 않도록 분산 락(예: ShedLock)을 사용해야 함
      */
@@ -51,27 +51,15 @@ public class PointBatchService {
         
         for (MemberPoint member : allMembers) {
             Long memberNumber = member.getMemberNumber();
-            Long memberPointBalance = member.getPointBalance();
             
-            // 1. point_instance 합계와 비교 (DB 단에서 집계)
+            // point_instance 합계와 point_tx_history 합계 비교 (DB 단에서 집계)
             Long instanceSum = pointInstanceRepository.sumPointBalanceByMemberNumber(memberNumber);
-            
-            if (!memberPointBalance.equals(instanceSum)) {
-                String errorMsg = String.format(
-                    "[정합성 오류] 회원번호=%d, member_point.balance=%d, SUM(point_instance.balance)=%d",
-                    memberNumber, memberPointBalance, instanceSum
-                );
-                log.error(errorMsg);
-                errors.add(errorMsg);
-            }
-            
-            // 2. point_tx_history 합계와 비교 (DB 단에서 집계)
             Long txHistorySum = pointTxHistoryRepository.sumAmountByMemberNumber(memberNumber);
             
-            if (!memberPointBalance.equals(txHistorySum)) {
+            if (!instanceSum.equals(txHistorySum)) {
                 String errorMsg = String.format(
-                    "[정합성 오류] 회원번호=%d, member_point.balance=%d, SUM(point_tx_history.amount)=%d",
-                    memberNumber, memberPointBalance, txHistorySum
+                    "[정합성 오류] 회원번호=%d, SUM(point_instance.balance)=%d, SUM(point_tx_history.amount)=%d",
+                    memberNumber, instanceSum, txHistorySum
                 );
                 log.error(errorMsg);
                 errors.add(errorMsg);
@@ -161,13 +149,7 @@ public class PointBatchService {
             instance.setPointBalance(0L);
             pointInstanceRepository.save(instance);
             
-            // 2. member_point 잔액 차감
-            MemberPoint memberPoint = memberPointRepository.findById(instance.getMemberNumber())
-                .orElseThrow(() -> new IllegalArgumentException("회원을 찾을 수 없습니다: " + instance.getMemberNumber()));
-            memberPoint.setPointBalance(memberPoint.getPointBalance() - expiredAmount);
-            memberPointRepository.save(memberPoint);
-            
-            // 3. 거래 이력 기록 (감사 로그)
+            // 2. 거래 이력 기록 (감사 로그)
             PointTxHistory txHistory = PointTxHistory.builder()
                 .memberNumber(instance.getMemberNumber())
                 .orderId(instance.getOrderId())
@@ -176,6 +158,9 @@ public class PointBatchService {
                 .amount(-expiredAmount) // 만료는 음수로 기록
                 .build();
             pointTxHistoryRepository.save(txHistory);
+            
+            // 참고: member_point.pointBalance는 제거됨
+            // Redis 잔액은 다음 조회 시 자동으로 DB에서 실시간 계산되므로 별도 업데이트 불필요
             
             cleanedCount++;
             totalAmount += expiredAmount;
