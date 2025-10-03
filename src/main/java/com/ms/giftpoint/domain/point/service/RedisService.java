@@ -20,22 +20,6 @@ public class RedisService {
     private final RedisTemplate<String, Object> redisTemplate;
 
     /**
-     * 설정값 캐시 무효화
-     */
-    @CacheEvict(value = "config", key = "#key.name()")
-    public void evictConfig(ConfigKey key) {
-        log.info("설정값 캐시 무효화: {}", key);
-    }
-
-    /**
-     * 모든 설정값 캐시 무효화
-     */
-    @CacheEvict(value = "config", allEntries = true)
-    public void evictAllConfigs() {
-        log.info("모든 설정값 캐시 무효화");
-    }
-
-    /**
      * 포인트 설정 캐시 무효화 (문자열 키)
      */
     public void evictConfigCache(String configKey) {
@@ -50,24 +34,6 @@ public class RedisService {
         log.info("모든 포인트 설정 캐시 무효화");
         redisTemplate.delete("pointConfig::*");
     }
-
-    /**
-     * 회원 포인트 캐시 무효화
-     */
-    @CacheEvict(value = {"memberPoint", "memberPointBalance", "memberPointMax"}, key = "#memberNumber")
-    public void evictMemberPointCache(Long memberNumber) {
-        log.info("회원 포인트 캐시 무효화: {}", memberNumber);
-    }
-
-    /**
-     * 모든 회원 포인트 캐시 무효화
-     */
-    @CacheEvict(value = {"memberPoint", "memberPointBalance", "memberPointMax"}, allEntries = true)
-    public void evictAllMemberPointCache() {
-        log.info("모든 회원 포인트 캐시 무효화");
-    }
-
-    // ==================== 포인트 잔액 캐싱 (Redis 직접 사용) ====================
 
     private static final String BALANCE_KEY_PREFIX = "member:balance:";
 

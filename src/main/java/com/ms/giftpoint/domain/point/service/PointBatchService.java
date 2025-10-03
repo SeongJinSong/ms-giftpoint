@@ -173,20 +173,6 @@ public class PointBatchService {
     }
 
     /**
-     * 수동 데이터 정합성 체크 실행
-     */
-    public void runCheckDataIntegrityManually() {
-        checkDataIntegrity();
-    }
-
-    /**
-     * 수동 PointInstance 정합성 체크 실행
-     */
-    public void runCheckPointInstanceIntegrityManually() {
-        checkPointInstanceIntegrity();
-    }
-
-    /**
      * 수동 만료 포인트 정리 실행
      */
     public void runCleanupExpiredPointsManually() {

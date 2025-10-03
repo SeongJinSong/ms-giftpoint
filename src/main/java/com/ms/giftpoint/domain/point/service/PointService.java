@@ -73,8 +73,8 @@ public class PointService {
         pointTxHistoryRepository.save(txHistory);
 
         // 6. 최대 보유 한도 초과 시 사후 트리밍 (사용 우선순위대로 차감)
-        Long tentativeBalance = currentBalance + adjustedAmount;
-        Long maxBalance = memberPoint.getMaxPointBalance();
+        long tentativeBalance = currentBalance + adjustedAmount;
+        long maxBalance = memberPoint.getMaxPointBalance();
         long trimmedAmount = 0L;
         if (tentativeBalance > maxBalance) {
             long exceedAmount = tentativeBalance - maxBalance;
@@ -168,19 +168,6 @@ public class PointService {
         }
         return trimmed;
     }
-    
-    private void recordExceedLimitHistory(Long memberNumber, Long exceedAmount) {
-        PointTxHistory exceedTxHistory = PointTxHistory.builder()
-                .memberNumber(memberNumber)
-                .pointNo(null) // 개인별 한도 초과는 특정 포인트 인스턴스와 무관
-                .txType(TxType.EXCEED_LIMIT)
-                .txOrder(null)
-                .amount(-exceedAmount) // 삭제이므로 음수
-                .orderId(null)
-                .build();
-        
-        pointTxHistoryRepository.save(exceedTxHistory);
-    }
 
     private PointInstance createPointInstance(@NonNull EarnPointRequest request, Long adjustedAmount) {
         return PointInstance.builder()
@@ -234,7 +221,7 @@ public class PointService {
         }
 
         // 4. 회원 포인트 잔액 조회
-        MemberPoint memberPoint = memberPointRepository.findById(command.getMemberNumber().getValue())
+        memberPointRepository.findById(command.getMemberNumber().getValue())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "존재하지 않는 회원입니다: " + command.getMemberNumber()));
 
@@ -283,7 +270,7 @@ public class PointService {
                 command.getMemberNumber(), command.getOrderId(), command.getAmount());
 
         // 1. 회원 존재 여부 확인
-        MemberPoint memberPoint = memberPointRepository.findById(command.getMemberNumber().getValue())
+        memberPointRepository.findById(command.getMemberNumber().getValue())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "존재하지 않는 회원입니다: " + command.getMemberNumber()));
 
@@ -468,7 +455,7 @@ public class PointService {
 
         // 5. Redis Write-Through: 잔액 증가 후 한도 초과 시 사후 트리밍
         Long currentBalance = memberPointService.getMemberPointBalance(command.getMemberNumber().getValue());
-        Long tentativeBalance = currentBalance + command.getAmount().getValue();
+        long tentativeBalance = currentBalance + command.getAmount().getValue();
 
         long trimmedAmount = 0L;
         if (tentativeBalance > memberPoint.getMaxPointBalance()) {

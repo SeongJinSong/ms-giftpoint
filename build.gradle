@@ -79,6 +79,15 @@ test {
     useJUnitPlatform()
 }
 
+// Virtual Threads 활성화를 위한 JVM 옵션
+bootRun {
+    jvmArgs = [
+        '-Djdk.virtualThreadScheduler.parallelism=10',
+        '-Djdk.virtualThreadScheduler.maxPoolSize=256',
+        '--enable-preview'  // Virtual Threads 미리보기 기능 활성화 (필요시)
+    ]
+}
+
 // JAR 파일 생성 설정
 jar {
     enabled = false

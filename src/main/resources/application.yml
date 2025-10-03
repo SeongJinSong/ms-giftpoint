@@ -5,8 +5,8 @@ server:
     threads:
       max: 200        # 최대 200개 스레드
       min-spare: 10   # 최소 10개 스레드
-  virtual-threads:
-    enabled: true     # Tomcat Virtual Thread 활성화
+    virtual-threads:
+      enabled: true   # Tomcat Virtual Thread 활성화
 
 # 애플리케이션 정보
 spring:
@@ -14,6 +14,11 @@ spring:
     name: giftpoint-system
   profiles:
     active: dev
+  
+  # Spring Boot 3.2+ Virtual Threads 설정
+  threads:
+    virtual:
+      enabled: true   # Spring Virtual Threads 활성화
 
   # H2 데이터베이스 설정 (TCP 모드)
   datasource:
@@ -126,8 +131,10 @@ management:
 # 로깅 설정
 logging:
   level:
-    com.musinsa.giftpoint: DEBUG
+    com.ms.giftpoint: DEBUG
     org.springframework.web: DEBUG
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.apache.tomcat: DEBUG
+    org.springframework.boot.web.embedded.tomcat: DEBUG
 
