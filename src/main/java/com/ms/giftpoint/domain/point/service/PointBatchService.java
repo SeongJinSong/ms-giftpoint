@@ -1,18 +1,21 @@
 package com.ms.giftpoint.domain.point.service;
 
+import com.ms.giftpoint.domain.point.entity.MemberPoint;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.entity.PointTxHistory;
 import com.ms.giftpoint.domain.point.enums.TxType;
+import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
 import com.ms.giftpoint.domain.point.repository.PointTxHistoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.lang.NonNull;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Java 21 Structured Concurrency를 활용한 포인트 배치 처리 서비스
@@ -25,269 +28,114 @@ import java.util.concurrent.CompletableFuture;
 @RequiredArgsConstructor
 public class PointBatchService {
 
+    private final MemberPointRepository memberPointRepository;
     private final PointInstanceRepository pointInstanceRepository;
     private final PointTxHistoryRepository pointTxHistoryRepository;
 
     /**
-     * 만료된 포인트 정리 배치
-     * CompletableFuture를 활용한 안전한 병렬 처리
+     * 데이터 정합성 체크 배치 (1시간마다 실행)
+     * - member_point.point_balance = SUM(point_instance.point_balance)
+     * - member_point.point_balance = SUM(point_tx_history.amount WHERE tx_type IN ('EARN', 'EARN_CANCEL', 'USE', 'USE_CANCEL', 'EXCEED_LIMIT'))
+     * 
+     * 실무에서는 이 배치가 여러 서버에서 중복 실행되지 않도록 분산 락(예: ShedLock)을 사용해야 함
      */
-    public BatchResult cleanupExpiredPoints(@NonNull LocalDateTime currentTime) {
-        log.info("만료된 포인트 정리 배치 시작: {}", currentTime);
+    @Scheduled(cron = "0 0 * * * *") // 매 시 정각 실행
+    @Transactional(readOnly = true)
+    public void checkDataIntegrity() {
+        log.info("=== 데이터 정합성 체크 배치 시작 ===");
         
-        try {
-            // 1. 만료된 포인트 조회 작업
-            CompletableFuture<List<PointInstance>> expiredPointsTask = CompletableFuture.supplyAsync(() -> 
-                pointInstanceRepository.findByExpiredAtBeforeAndPointBalanceGreaterThan(currentTime, 0L)
-            );
-            
-            // 2. 만료된 포인트 통계 조회 작업
-            CompletableFuture<Long> expiredCountTask = CompletableFuture.supplyAsync(() -> 
-                pointInstanceRepository.countByExpiredAtBeforeAndPointBalanceGreaterThan(currentTime, 0L)
-            );
-            
-            // 3. 만료된 포인트 총 금액 조회 작업
-            CompletableFuture<Long> expiredAmountTask = CompletableFuture.supplyAsync(() -> 
-                pointInstanceRepository.sumPointBalanceByExpiredAtBeforeAndPointBalanceGreaterThan(currentTime, 0L)
-            );
-            
-            // 모든 작업 완료 대기
-            CompletableFuture<Void> allTasks = CompletableFuture.allOf(expiredPointsTask, expiredCountTask, expiredAmountTask);
-            allTasks.get(); // 모든 작업 완료까지 대기
-            
-            // 결과 수집
-            List<PointInstance> expiredPoints = expiredPointsTask.get();
-            Long expiredCount = expiredCountTask.get();
-            Long expiredAmount = expiredAmountTask.get();
-            
-            // 만료된 포인트 처리
-            int processedCount = processExpiredPoints(expiredPoints);
-            
-            log.info("만료된 포인트 정리 배치 완료: 처리건수={}, 만료건수={}, 만료금액={}", 
-                    processedCount, expiredCount, expiredAmount);
-            
-            return new BatchResult("EXPIRED_POINTS_CLEANUP", processedCount, 
-                    expiredCount.intValue(), 0, LocalDateTime.now());
-            
-        } catch (Exception e) {
-            log.error("만료된 포인트 정리 배치 실패", e);
-            return new BatchResult("EXPIRED_POINTS_CLEANUP", 0, 0, 1, LocalDateTime.now());
-        }
-    }
-
-    /**
-     * 포인트 잔액 정산 배치
-     * CompletableFuture를 활용한 안전한 병렬 처리
-     */
-    public BatchResult reconcilePointBalances() {
-        log.info("포인트 잔액 정산 배치 시작");
+        List<String> errors = new ArrayList<>();
         
-        try {
-            // 1. 모든 포인트 인스턴스 조회 작업
-            CompletableFuture<List<PointInstance>> allInstancesTask = CompletableFuture.supplyAsync(() -> 
-                pointInstanceRepository.findAll()
-            );
-            
-            // 2. 포인트 잔액 통계 조회 작업
-            CompletableFuture<PointBalanceStats> balanceStatsTask = CompletableFuture.supplyAsync(() -> 
-                calculatePointBalanceStats()
-            );
-            
-            // 모든 작업 완료 대기
-            CompletableFuture<Void> allTasks = CompletableFuture.allOf(allInstancesTask, balanceStatsTask);
-            allTasks.get();
-            
-            // 결과 수집
-            List<PointInstance> allInstances = allInstancesTask.get();
-            PointBalanceStats balanceStats = balanceStatsTask.get();
-            
-            // 정산 처리
-            int processedCount = reconcileBalances(allInstances, balanceStats);
-            
-            log.info("포인트 잔액 정산 배치 완료: 처리건수={}, 총잔액={}, 총인스턴스={}", 
-                    processedCount, balanceStats.totalBalance(), balanceStats.instanceCount());
-            
-            return new BatchResult("POINT_BALANCE_RECONCILE", processedCount, 
-                    balanceStats.instanceCount(), 0, LocalDateTime.now());
-            
-        } catch (Exception e) {
-            log.error("포인트 잔액 정산 배치 실패", e);
-            return new BatchResult("POINT_BALANCE_RECONCILE", 0, 0, 1, LocalDateTime.now());
-        }
-    }
-
-    /**
-     * 포인트 사용 통계 배치
-     * CompletableFuture를 활용한 안전한 병렬 처리
-     */
-    public BatchResult generateUsageStatistics(@NonNull LocalDateTime startDate, @NonNull LocalDateTime endDate) {
-        log.info("포인트 사용 통계 배치 시작: {} ~ {}", startDate, endDate);
+        // 모든 회원의 포인트 잔액 체크
+        List<MemberPoint> allMembers = memberPointRepository.findAll();
         
-        try {
-            // 1. 기간별 포인트 사용 통계 조회
-            CompletableFuture<UsageStats> usageStatsTask = CompletableFuture.supplyAsync(() -> 
-                calculateUsageStats(startDate, endDate)
-            );
+        for (MemberPoint member : allMembers) {
+            Long memberNumber = member.getMemberNumber();
+            Long memberPointBalance = member.getPointBalance();
             
-            // 2. 기간별 포인트 적립 통계 조회
-            CompletableFuture<EarnStats> earnStatsTask = CompletableFuture.supplyAsync(() -> 
-                calculateEarnStats(startDate, endDate)
-            );
+            // 1. point_instance 합계와 비교
+            Long instanceSum = pointInstanceRepository.findAll().stream()
+                    .filter(pi -> pi.getMemberNumber().equals(memberNumber))
+                    .mapToLong(PointInstance::getPointBalance)
+                    .sum();
             
-            // 3. 기간별 포인트 취소 통계 조회
-            CompletableFuture<CancelStats> cancelStatsTask = CompletableFuture.supplyAsync(() -> 
-                calculateCancelStats(startDate, endDate)
-            );
+            if (!memberPointBalance.equals(instanceSum)) {
+                String errorMsg = String.format(
+                    "[정합성 오류] 회원번호=%d, member_point.balance=%d, SUM(point_instance.balance)=%d",
+                    memberNumber, memberPointBalance, instanceSum
+                );
+                log.error(errorMsg);
+                errors.add(errorMsg);
+            }
             
-            // 모든 작업 완료 대기
-            CompletableFuture<Void> allTasks = CompletableFuture.allOf(usageStatsTask, earnStatsTask, cancelStatsTask);
-            allTasks.get();
+            // 2. point_tx_history 합계와 비교
+            Long txHistorySum = pointTxHistoryRepository.findAll().stream()
+                    .filter(tx -> tx.getMemberNumber().equals(memberNumber))
+                    .filter(tx -> tx.getTxType() == TxType.EARN || 
+                                  tx.getTxType() == TxType.EARN_CANCEL || 
+                                  tx.getTxType() == TxType.USE || 
+                                  tx.getTxType() == TxType.USE_CANCEL ||
+                                  tx.getTxType() == TxType.EXCEED_LIMIT)
+                    .mapToLong(PointTxHistory::getAmount)
+                    .sum();
             
-            // 결과 수집
-            UsageStats usageStats = usageStatsTask.get();
-            EarnStats earnStats = earnStatsTask.get();
-            CancelStats cancelStats = cancelStatsTask.get();
-            
-            // 통계 처리
-            int processedCount = processStatistics(usageStats, earnStats, cancelStats);
-            
-            log.info("포인트 사용 통계 배치 완료: 처리건수={}, 사용금액={}, 적립금액={}, 취소금액={}", 
-                    processedCount, usageStats.totalAmount(), earnStats.totalAmount(), cancelStats.totalAmount());
-            
-            return new BatchResult("USAGE_STATISTICS", processedCount, 
-                    usageStats.transactionCount() + earnStats.transactionCount() + cancelStats.transactionCount(), 
-                    0, LocalDateTime.now());
-            
-        } catch (Exception e) {
-            log.error("포인트 사용 통계 배치 실패", e);
-            return new BatchResult("USAGE_STATISTICS", 0, 0, 1, LocalDateTime.now());
-        }
-    }
-
-    /**
-     * 만료된 포인트 처리
-     * 포인트 만료 시 거래 이력에 EXPIRED 타입으로 기록
-     */
-    private int processExpiredPoints(@NonNull List<PointInstance> expiredPoints) {
-        int processedCount = 0;
-        for (PointInstance point : expiredPoints) {
-            try {
-                // 만료된 포인트 처리 로직
-                Long expiredAmount = point.getPointBalance();
-                point.setPointBalance(0L);
-                pointInstanceRepository.save(point);
-                
-                // 만료 거래 이력 기록
-                PointTxHistory expiredTxHistory = PointTxHistory.builder()
-                        .memberNumber(point.getMemberNumber())
-                        .orderId(null) // 만료는 주문과 무관
-                        .txType(TxType.EXPIRED)
-                        .txOrder(null) // 만료는 순서 없음
-                        .pointNo(point.getPointNo())
-                        .amount(-expiredAmount) // 만료는 음수로 기록
-                        .build();
-                pointTxHistoryRepository.save(expiredTxHistory);
-                
-                processedCount++;
-                
-                // 로깅
-                log.info("포인트 만료 처리: 회원번호={}, 만료금액={}, 만료시간={}", 
-                        point.getMemberNumber(), expiredAmount, point.getExpiredAt());
-            } catch (Exception e) {
-                log.error("만료된 포인트 처리 실패: 포인트번호={}", point.getPointNo(), e);
+            if (!memberPointBalance.equals(txHistorySum)) {
+                String errorMsg = String.format(
+                    "[정합성 오류] 회원번호=%d, member_point.balance=%d, SUM(point_tx_history.amount)=%d",
+                    memberNumber, memberPointBalance, txHistorySum
+                );
+                log.error(errorMsg);
+                errors.add(errorMsg);
             }
         }
-        return processedCount;
+        
+        if (errors.isEmpty()) {
+            log.info("=== 데이터 정합성 체크 완료: 정상 (회원 수: {}) ===", allMembers.size());
+        } else {
+            log.error("=== 데이터 정합성 체크 완료: 오류 발견 {} 건 ===", errors.size());
+            // 실무에서는 여기서 Slack 알림 등을 보낼 수 있음
+            // slackNotificationService.sendAlert("포인트 정합성 오류", String.join("\n", errors));
+        }
     }
-
+    
     /**
-     * 포인트 잔액 정산
+     * point_instance 비즈니스 규칙 체크 배치
+     * - point_instance.point_balance <= point_instance.point_init_balance
      */
-    private int reconcileBalances(@NonNull List<PointInstance> allInstances, @NonNull PointBalanceStats balanceStats) {
-        // 정산 로직 구현
-        return allInstances.size();
+    @Scheduled(cron = "0 30 * * * *") // 매 시 30분 실행
+    @Transactional(readOnly = true)
+    public void checkPointInstanceIntegrity() {
+        log.info("=== PointInstance 정합성 체크 배치 시작 ===");
+        
+        List<String> errors = new ArrayList<>();
+        List<PointInstance> allInstances = pointInstanceRepository.findAll();
+        
+        for (PointInstance instance : allInstances) {
+            // point_balance가 point_init_balance를 초과하는지 체크
+            if (instance.getPointBalance() > instance.getInitialAmount()) {
+                String errorMsg = String.format(
+                    "[PointInstance 규칙 위반] point_no=%d, point_balance=%d > point_init_balance=%d",
+                    instance.getPointNo(), instance.getPointBalance(), instance.getInitialAmount()
+                );
+                log.error(errorMsg);
+                errors.add(errorMsg);
+            }
+            
+            // 만료된 포인트의 잔액이 0이 아닌지 체크
+            if (instance.getExpiredAt().isBefore(LocalDateTime.now()) && instance.getPointBalance() > 0) {
+                String errorMsg = String.format(
+                    "[PointInstance 규칙 위반] point_no=%d, 만료되었으나 잔액 존재: balance=%d, expired_at=%s",
+                    instance.getPointNo(), instance.getPointBalance(), instance.getExpiredAt()
+                );
+                log.error(errorMsg);
+                errors.add(errorMsg);
+            }
+        }
+        
+        if (errors.isEmpty()) {
+            log.info("=== PointInstance 정합성 체크 완료: 정상 (인스턴스 수: {}) ===", allInstances.size());
+        } else {
+            log.error("=== PointInstance 정합성 체크 완료: 오류 발견 {} 건 ===", errors.size());
+        }
     }
-
-    /**
-     * 통계 처리
-     */
-    private int processStatistics(@NonNull UsageStats usageStats, @NonNull EarnStats earnStats, @NonNull CancelStats cancelStats) {
-        // 통계 처리 로직 구현
-        return usageStats.transactionCount() + earnStats.transactionCount() + cancelStats.transactionCount();
-    }
-
-    /**
-     * 포인트 잔액 통계 계산
-     */
-    private PointBalanceStats calculatePointBalanceStats() {
-        // 통계 계산 로직 구현
-        return new PointBalanceStats(0L, 0);
-    }
-
-    /**
-     * 사용 통계 계산
-     */
-    private UsageStats calculateUsageStats(@NonNull LocalDateTime startDate, @NonNull LocalDateTime endDate) {
-        // 사용 통계 계산 로직 구현
-        return new UsageStats(0L, 0);
-    }
-
-    /**
-     * 적립 통계 계산
-     */
-    private EarnStats calculateEarnStats(@NonNull LocalDateTime startDate, @NonNull LocalDateTime endDate) {
-        // 적립 통계 계산 로직 구현
-        return new EarnStats(0L, 0);
-    }
-
-    /**
-     * 취소 통계 계산
-     */
-    private CancelStats calculateCancelStats(@NonNull LocalDateTime startDate, @NonNull LocalDateTime endDate) {
-        // 취소 통계 계산 로직 구현
-        return new CancelStats(0L, 0);
-    }
-
-    /**
-     * 배치 결과를 나타내는 Record
-     */
-    public record BatchResult(
-            String batchType,
-            int processedCount,
-            int successCount,
-            int failureCount,
-            LocalDateTime completedAt
-    ) {}
-
-    /**
-     * 포인트 잔액 통계를 나타내는 Record
-     */
-    public record PointBalanceStats(
-            Long totalBalance,
-            int instanceCount
-    ) {}
-
-    /**
-     * 사용 통계를 나타내는 Record
-     */
-    public record UsageStats(
-            Long totalAmount,
-            int transactionCount
-    ) {}
-
-    /**
-     * 적립 통계를 나타내는 Record
-     */
-    public record EarnStats(
-            Long totalAmount,
-            int transactionCount
-    ) {}
-
-    /**
-     * 취소 통계를 나타내는 Record
-     */
-    public record CancelStats(
-            Long totalAmount,
-            int transactionCount
-    ) {}
 }
