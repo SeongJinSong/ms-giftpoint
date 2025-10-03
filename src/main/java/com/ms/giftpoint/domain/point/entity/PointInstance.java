@@ -40,7 +40,7 @@ public class PointInstance extends BaseTimeEntity {
 
     @Column(name = "order_id")
     @Comment("주문 아이디")
-    private String orderId; // 적립/사용과 연계된 주문 번호(있을 수 있음)
+    private String orderId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "point_type", nullable = false, length = 20)
@@ -58,18 +58,6 @@ public class PointInstance extends BaseTimeEntity {
     @Column(name = "expired_at", nullable = false)
     @Comment("만료 일시")
     private LocalDateTime expiredAt;
-
-    public long consume(long amount) {
-        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
-        long usable = Math.min(pointBalance, amount);
-        this.pointBalance -= usable;
-        return usable;
-    }
-
-    public void refund(long amount) {
-        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
-        this.pointBalance += amount;
-    }
 }
 
 

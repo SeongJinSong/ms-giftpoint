@@ -60,9 +60,9 @@ public class PointService {
                 .orElseThrow(() -> new IllegalArgumentException(
                         "존재하지 않는 회원입니다: " + request.getMemberNumber()));
 
-        // 3. 최대 보유 금액 검증 및 조정 (현재 잔액 조회)
+        // 3. 현재 잔액 조회 (사후 트리밍 방식 적용 예정)
         Long currentBalance = memberPointService.getMemberPointBalance(request.getMemberNumber());
-        Long adjustedAmount = validateAndAdjustMaxBalance(memberPoint, request.getAmount(), currentBalance);
+        Long adjustedAmount = request.getAmount();
 
         // 4. 포인트 인스턴스 생성 및 저장 (pointNo 생성을 위해 먼저 저장)
         PointInstance pointInstance = createPointInstance(request, adjustedAmount);
@@ -72,8 +72,17 @@ public class PointService {
         PointTxHistory txHistory = createTxHistory(request, pointInstance.getPointNo(), adjustedAmount);
         pointTxHistoryRepository.save(txHistory);
 
-        // 6. Redis Write-Through: 잔액 증가
-        Long newBalance = currentBalance + adjustedAmount;
+        // 6. 최대 보유 한도 초과 시 사후 트리밍 (사용 우선순위대로 차감)
+        Long tentativeBalance = currentBalance + adjustedAmount;
+        Long maxBalance = memberPoint.getMaxPointBalance();
+        long trimmedAmount = 0L;
+        if (tentativeBalance > maxBalance) {
+            long exceedAmount = tentativeBalance - maxBalance;
+            trimmedAmount = trimExceedAmount(memberPoint.getMemberNumber(), exceedAmount);
+        }
+
+        // 7. Redis Write-Through: 최종 잔액 반영 (캡 적용 후)
+        Long newBalance = tentativeBalance - trimmedAmount;
         redisService.setMemberBalance(request.getMemberNumber(), newBalance);
 
         log.info("포인트 적립 완료: 포인트번호={}, 총잔액={}", 
@@ -116,30 +125,47 @@ public class PointService {
     }
 
     /**
-     * 최대 보유 금액 검증 및 조정
-     * - 현재 잔액 + 적립/복구 금액이 최대 한도를 초과하면 초과분 차감
-     * - 초과분은 EXCEED_LIMIT으로 기록
+     * 최대 보유 한도 초과분 사후 트리밍
+     * - 사용 우선순위(MANUAL 우선, 만료 임박 순)대로 기존 인스턴스에서 차감
+     * - 인스턴스별 EXCEED_LIMIT 거래 이력을 pointNo 포함하여 기록
+     * - 반환값: 실제 차감된 금액
      */
-    private Long validateAndAdjustMaxBalance(@NonNull MemberPoint memberPoint, Long amount, Long currentBalance) {
-        Long maxBalance = memberPoint.getMaxPointBalance();
-        
-        if (currentBalance + amount <= maxBalance) {
-            // 한도 내에서 적립 가능
-            return amount;
+    private long trimExceedAmount(@NonNull Long memberNumber, long exceedAmount) {
+        if (exceedAmount <= 0) return 0L;
+
+        long remaining = exceedAmount;
+        List<PointInstance> points = pointInstanceRepository.findAvailablePointsForUse(memberNumber, LocalDateTime.now());
+        int trimmedCount = 0;
+
+        for (PointInstance pi : points) {
+            if (remaining <= 0) break;
+            if (pi.getPointBalance() <= 0) continue;
+
+            long deduct = Math.min(remaining, pi.getPointBalance());
+            pi.setPointBalance(pi.getPointBalance() - deduct);
+            pointInstanceRepository.save(pi);
+
+            PointTxHistory h = PointTxHistory.builder()
+                    .memberNumber(memberNumber)
+                    .orderId(null)
+                    .txType(TxType.EXCEED_LIMIT)
+                    .txOrder(null)
+                    .pointNo(pi.getPointNo())
+                    .amount(-deduct)
+                    .build();
+            pointTxHistoryRepository.save(h);
+
+            remaining -= deduct;
+            trimmedCount++;
         }
-        
-        // 한도 초과 시 넘는 금액 계산
-        Long exceedAmount = (currentBalance + amount) - maxBalance;
-        Long adjustedAmount = amount - exceedAmount;
-        
-        if (exceedAmount > 0) {
-            // 넘는 금액에 대한 삭제 이력 기록
-            recordExceedLimitHistory(memberPoint.getMemberNumber(), exceedAmount);
-            log.warn("개인별 최대 한도 초과로 인한 포인트 삭제: 회원번호={}, 삭제금액={}, 최대한도={}", 
-                    memberPoint.getMemberNumber(), exceedAmount, maxBalance);
+
+        long trimmed = exceedAmount - remaining;
+        if (remaining > 0) {
+            log.warn("사후 트리밍 미완료: 회원={}, 요청초과={}, 실제차감={}, 잔여초과={}", memberNumber, exceedAmount, trimmed, remaining);
+        } else {
+            log.info("사후 트리밍 완료: 회원={}, 총차감={}, 인스턴스수={}", memberNumber, trimmed, trimmedCount);
         }
-        
-        return adjustedAmount;
+        return trimmed;
     }
     
     private void recordExceedLimitHistory(Long memberNumber, Long exceedAmount) {
@@ -436,19 +462,26 @@ public class PointService {
             remainingCancelAmount -= cancelAmount;
         }
 
-        // 5. Redis Write-Through: 잔액 증가 (사용 취소는 잔액 복구, maxBalance 검증)
+        // 5. Redis Write-Through: 잔액 증가 후 한도 초과 시 사후 트리밍
         Long currentBalance = memberPointService.getMemberPointBalance(command.getMemberNumber().getValue());
-        Long adjustedAmount = validateAndAdjustMaxBalance(memberPoint, command.getAmount().getValue(), currentBalance);
-        Long newBalance = currentBalance + adjustedAmount;
+        Long tentativeBalance = currentBalance + command.getAmount().getValue();
+
+        long trimmedAmount = 0L;
+        if (tentativeBalance > memberPoint.getMaxPointBalance()) {
+            long exceedAmount = tentativeBalance - memberPoint.getMaxPointBalance();
+            trimmedAmount = trimExceedAmount(memberPoint.getMemberNumber(), exceedAmount);
+        }
+
+        Long newBalance = tentativeBalance - trimmedAmount;
         redisService.setMemberBalance(command.getMemberNumber().getValue(), newBalance);
 
-        log.info("포인트 사용 취소 완료: 주문번호={}, 취소금액={}, 조정금액={}, 총잔액={}",
-                command.getOrderId(), command.getAmount(), adjustedAmount, newBalance);
+        log.info("포인트 사용 취소 완료: 주문번호={}, 취소금액={}, 트리밍={}, 총잔액={}",
+                command.getOrderId(), command.getAmount(), trimmedAmount, newBalance);
 
         return UseCancelResponse.builder()
                 .memberNumber(command.getMemberNumber().getValue())
                 .orderId(command.getOrderId().getValue())
-                .totalCanceledAmount(adjustedAmount) // 조정된 금액 반환
+                .totalCanceledAmount(command.getAmount().getValue())
                 .totalBalance(newBalance)
                 .canceledPoints(canceledPointDetails)
                 .canceledAt(now)

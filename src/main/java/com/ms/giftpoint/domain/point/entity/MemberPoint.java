@@ -20,7 +20,6 @@ import org.hibernate.annotations.Comment;
 @Comment("회원별 포인트 설정 테이블")
 public class MemberPoint extends BaseTimeEntity {
 
-    // 회원 번호 (PK: mem_no)
     @Id
     @Column(name = "mem_no", nullable = false)
     @Comment("회원 번호 (PK)")
@@ -30,6 +29,4 @@ public class MemberPoint extends BaseTimeEntity {
     @Column(name = "point_max", nullable = false)
     @Comment("개인별 최대 보유 포인트 한도")
     private Long maxPointBalance;
-    
-    // pointBalance 제거: Redis에서 캐싱하고, 없으면 point_instance에서 실시간 계산
 }
