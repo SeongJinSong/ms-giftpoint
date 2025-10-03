@@ -13,4 +13,9 @@ public interface PointTxHistoryRepository extends JpaRepository<PointTxHistory, 
      * 특정 주문의 사용 이력 조회 (사용 순서 역순)
      */
     List<PointTxHistory> findByOrderIdAndTxTypeOrderByTxOrderDesc(String orderId, TxType txType);
+    
+    /**
+     * 특정 회원의 EXCEED_LIMIT 거래 이력 조회
+     */
+    List<PointTxHistory> findByMemberNumberAndTxTypeOrderByCreatedAtDesc(Long memberNumber, TxType txType);
 }
