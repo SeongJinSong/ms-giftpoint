@@ -256,6 +256,74 @@ ON point_tx_history(order_id, tx_type, tx_order);
 - error.rate > 1%: 5분 지연
 ```
 
+## 🔒 동시성 제어 전략 (멀티 디바이스 대응)
+
+### AOP 기반 분산 락
+**여러 디바이스에서 동시 포인트 작업 시 안전한 처리를 보장합니다.**
+
+```java
+@DistributedLock(
+    key = "member:#{#request.memberNumber}",
+    lockTimeoutSeconds = 10,
+    waitTimeoutSeconds = 5,
+    failureMessage = "포인트 처리 중입니다. 잠시 후 다시 시도해주세요."
+)
+public EarnPointResponse earnPoint(EarnPointRequest request) {
+    // 회원별 순차 처리 보장
+}
+```
+
+**특징:**
+- **SpEL 기반 동적 락**: 메서드 파라미터에서 회원번호 자동 추출
+- **회원별 격리**: 다른 회원은 동시 처리 가능, 같은 회원은 순차 처리
+- **자동 락 관리**: AOP가 락 획득/해제 자동 처리
+- **사용자 친화적**: 명확한 에러 메시지 제공
+
+### 단순한 아키텍처
+**분산 락만으로 모든 동시성 문제 해결**
+
+```java
+// 분산 락으로 회원별 순차 처리 보장
+@DistributedLock(key = "member:#{#request.memberNumber}")
+public EarnPointResponse earnPoint(EarnPointRequest request) {
+    // 1. DB 트랜잭션으로 데이터 일관성 보장
+    // 2. 단순 Redis SET으로 캐시 업데이트
+    // 3. 추가 동시성 제어 불필요
+}
+```
+
+**제거된 복잡성:**
+- ❌ 낙관적 락 (@Version): 분산 락으로 대체
+- ❌ Redis Lua 스크립트: 분산 락으로 원자성 보장
+- ❌ 복잡한 예외 처리: 단순한 에러 메시지로 충분
+
+### 동시성 문제 해결 시나리오
+
+#### 문제 상황: 두 디바이스에서 동시 포인트 사용
+```
+Device A: 1000원 사용 요청
+Device B: 800원 사용 요청 (동시)
+현재 잔액: 1500원
+```
+
+#### 기존 방식 (문제)
+```
+1. A: 잔액 1500원 조회 ✓
+2. B: 잔액 1500원 조회 ✓ (동시)
+3. A: 1000원 차감 → 잔액 500원
+4. B: 800원 차감 → 잔액 -300원 ❌ (음수 잔액!)
+```
+
+#### AOP 분산 락 방식 (해결)
+```
+1. A: 분산 락 획득 ✓
+2. B: 분산 락 대기... ⏳
+3. A: 1000원 차감 완료 → 잔액 500원
+4. A: 분산 락 해제
+5. B: 분산 락 획득 ✓
+6. B: 잔액 부족으로 실패 ✓ (안전한 처리)
+```
+
 ## 🔧 운영 가이드
 
 ### 배포 전략
