@@ -2,6 +2,8 @@ package com.ms.giftpoint.domain.point.repository;
 
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -9,4 +11,20 @@ import java.util.List;
 public interface PointInstanceRepository extends JpaRepository<PointInstance, Long> {
     List<PointInstance> findByMemberNumberOrderByPointTypeDescExpiredAtAscPointNoAsc(Long memberNumber);
     List<PointInstance> findByMemberNumberAndExpiredAtAfterOrderByPointTypeDescExpiredAtAscPointNoAsc(Long memberNumber, LocalDateTime now);
+    
+    /**
+     * 포인트 사용 시 우선순위에 따라 사용 가능한 포인트 조회
+     * - MANUAL > NORMAL (enum 순서대로 ASC)
+     * - 만료일이 짧은 순서 (expiredAt ASC)
+     * - 잔액이 있는 포인트만 (pointBalance > 0)
+     * 
+     * 인덱스 활용: idx_point_instance_use (mem_no, point_type ASC, expired_at ASC, point_balance)
+     */
+    @Query("SELECT p FROM PointInstance p " +
+           "WHERE p.memberNumber = :memberNumber " +
+           "AND p.pointBalance > 0 " +
+           "AND p.expiredAt > :now " +
+           "ORDER BY p.pointType ASC, p.expiredAt ASC, p.pointNo ASC")
+    List<PointInstance> findAvailablePointsForUse(@Param("memberNumber") Long memberNumber, 
+                                                   @Param("now") LocalDateTime now);
 }

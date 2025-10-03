@@ -4,6 +4,10 @@ import com.ms.giftpoint.domain.point.dto.EarnCancelRequest;
 import com.ms.giftpoint.domain.point.dto.EarnCancelResponse;
 import com.ms.giftpoint.domain.point.dto.EarnPointRequest;
 import com.ms.giftpoint.domain.point.dto.EarnPointResponse;
+import com.ms.giftpoint.domain.point.dto.UseCancelRequest;
+import com.ms.giftpoint.domain.point.dto.UseCancelResponse;
+import com.ms.giftpoint.domain.point.dto.UsePointRequest;
+import com.ms.giftpoint.domain.point.dto.UsePointResponse;
 import com.ms.giftpoint.domain.point.service.PointService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +46,30 @@ public class PointController {
         log.info("포인트 적립 취소 API 호출: {}", request);
         
         EarnCancelResponse response = pointService.earnCancel(request);
+        
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 포인트 사용
+     */
+    @PostMapping("/use")
+    public ResponseEntity<UsePointResponse> usePoint(@Valid @RequestBody UsePointRequest request) {
+        log.info("포인트 사용 API 호출: {}", request);
+        
+        UsePointResponse response = pointService.usePoint(request);
+        
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 포인트 사용 취소
+     */
+    @PostMapping("/use/cancel")
+    public ResponseEntity<UseCancelResponse> useCancel(@Valid @RequestBody UseCancelRequest request) {
+        log.info("포인트 사용 취소 API 호출: {}", request);
+        
+        UseCancelResponse response = pointService.useCancel(request);
         
         return ResponseEntity.ok(response);
     }
