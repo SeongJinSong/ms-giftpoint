@@ -5,6 +5,7 @@ import com.ms.giftpoint.domain.point.dto.EarnPointRequest;
 import com.ms.giftpoint.domain.point.dto.EarnPointResponse;
 import com.ms.giftpoint.domain.point.dto.UseCancelResponse;
 import com.ms.giftpoint.domain.point.dto.UsePointResponse;
+import com.ms.giftpoint.domain.point.exception.PointException;
 import com.ms.giftpoint.domain.point.model.PointEarnCancel;
 import com.ms.giftpoint.domain.point.model.PointUse;
 import com.ms.giftpoint.domain.point.model.PointUseCancel;
@@ -16,8 +17,10 @@ import com.ms.giftpoint.domain.point.enums.TxType;
 import com.ms.giftpoint.domain.point.repository.PointBalanceRepository;
 import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
 import com.ms.giftpoint.domain.point.repository.PointTxHistoryRepository;
+import com.ms.giftpoint.domain.point.annotation.PointMetrics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,7 +45,8 @@ public class PointService {
     /**
      * 포인트 적립
      */
-    public EarnPointResponse earnPoint(EarnPointRequest request) {
+    @PointMetrics(operation = "earn", description = "포인트 적립 작업")
+    public EarnPointResponse earnPoint(@NonNull EarnPointRequest request) {
         log.info("포인트 적립 요청: 회원번호={}, 금액={}, 타입={}", 
                 request.getMemberNumber(), request.getAmount(), request.getPointType());
 
@@ -86,21 +90,21 @@ public class PointService {
                 .build();
     }
 
-    private void validateEarnRequest(EarnPointRequest request) {
+    private void validateEarnRequest(@NonNull EarnPointRequest request) {
         // 1회 최소/최대 적립 금액 검증
         Long minEarnPerTx = Long.parseLong(configService.getConfigValue(ConfigKey.MIN_EARN_PER_TX));
-        Long maxEarnPerTx = Long.parseLong(configService.getConfigValue(ConfigKey.MAX_EARN_PER_TX));
+        long maxEarnPerTx = Long.parseLong(configService.getConfigValue(ConfigKey.MAX_EARN_PER_TX));
         
         if (request.getAmount() < minEarnPerTx) {
-            throw new IllegalArgumentException("1회 최소 적립 금액 미만입니다: " + minEarnPerTx);
+            throw PointException.invalidAmount(request.getAmount());
         }
         if (request.getAmount() > maxEarnPerTx) {
-            throw new IllegalArgumentException("1회 최대 적립 금액을 초과했습니다: " + maxEarnPerTx);
+            throw PointException.invalidAmount(request.getAmount());
         }
 
         // 만료일 검증
-        Integer minExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MIN_EXPIRE_DAYS));
-        Integer maxExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MAX_EXPIRE_DAYS));
+        int minExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MIN_EXPIRE_DAYS));
+        int maxExpireDays = Integer.parseInt(configService.getConfigValue(ConfigKey.MAX_EXPIRE_DAYS));
 
         LocalDateTime minExpiredAt = LocalDateTime.now().plusDays(minExpireDays);
         LocalDateTime maxExpiredAt = LocalDateTime.now().plusDays(maxExpireDays);
@@ -110,13 +114,13 @@ public class PointService {
         }
     }
 
-    private void validateMaxBalance(PointBalance pointBalance, Long amount) {
+    private void validateMaxBalance(@NonNull PointBalance pointBalance, Long amount) {
         if (pointBalance.getPointBalance() + amount > pointBalance.getMaxPointBalance()) {
-            throw new IllegalArgumentException("최대 보유 금액을 초과합니다: " + pointBalance.getMaxPointBalance());
+            throw PointException.invalidAmount(amount);
         }
     }
 
-    private PointInstance createPointInstance(EarnPointRequest request) {
+    private PointInstance createPointInstance(@NonNull EarnPointRequest request) {
         return PointInstance.builder()
                 .memberNumber(request.getMemberNumber())
                 .orderId(request.getOrderId())
@@ -127,7 +131,7 @@ public class PointService {
                 .build();
     }
 
-    private PointTxHistory createTxHistory(EarnPointRequest request, Long pointNo) {
+    private PointTxHistory createTxHistory(@NonNull EarnPointRequest request, Long pointNo) {
         return PointTxHistory.builder()
                 .memberNumber(request.getMemberNumber())
                 .orderId(request.getOrderId())
@@ -142,7 +146,8 @@ public class PointService {
      * 포인트 적립 취소
      * - 사용된 금액이 있으면 취소 불가
      */
-    public EarnCancelResponse earnCancel(PointEarnCancel command) {
+    @PointMetrics(operation = "earn_cancel", description = "포인트 적립 취소 작업")
+    public EarnCancelResponse earnCancel(@NonNull PointEarnCancel command) {
         log.info("포인트 적립 취소 요청: 회원번호={}, 포인트번호={}", 
                 command.getMemberNumber(), command.getPointNumber());
 
@@ -207,7 +212,8 @@ public class PointService {
      * 포인트 사용
      * - 우선순위: MANUAL > NORMAL, 만료일 짧은 순서
      */
-    public UsePointResponse usePoint(PointUse command) {
+    @PointMetrics(operation = "use", description = "포인트 사용 작업")
+    public UsePointResponse usePoint(@NonNull PointUse command) {
         log.info("포인트 사용 요청: 회원번호={}, 주문번호={}, 금액={}",
                 command.getMemberNumber(), command.getOrderId(), command.getAmount());
 
@@ -293,7 +299,8 @@ public class PointService {
      * - 전체 또는 일부 취소 가능
      * - 만료된 포인트는 신규 적립 처리
      */
-    public UseCancelResponse useCancel(PointUseCancel command) {
+    @PointMetrics(operation = "use_cancel", description = "포인트 사용 취소 작업")
+    public UseCancelResponse useCancel(@NonNull PointUseCancel command) {
         log.info("포인트 사용 취소 요청: 회원번호={}, 주문번호={}, 금액={}",
                 command.getMemberNumber(), command.getOrderId(), command.getAmount());
 
@@ -322,7 +329,7 @@ public class PointService {
         }
 
         // 4. 포인트 복구 및 거래 이력 기록 (역순으로 취소)
-        Long remainingCancelAmount = command.getAmount().getValue();
+        long remainingCancelAmount = command.getAmount().getValue();
         List<UseCancelResponse.CanceledPointDetail> canceledPointDetails = new ArrayList<>();
         int txOrder = 1;
         LocalDateTime now = LocalDateTime.now();
@@ -333,7 +340,7 @@ public class PointService {
             }
 
             // 현재 이력에서 취소할 금액 계산
-            Long usedAmount = Math.abs(useHistory.getAmount());
+            long usedAmount = Math.abs(useHistory.getAmount());
             Long cancelAmount = Math.min(remainingCancelAmount, usedAmount);
 
             // 포인트 인스턴스 조회
