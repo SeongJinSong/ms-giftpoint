@@ -50,6 +50,12 @@
 ### 1. Problem Details (RFC 7807) ✅
 **표준화된 에러 응답 형식**으로 API 에러 처리를 일관성 있게 관리합니다.
 
+**기술 선택 이유:**
+- **RFC 7807 표준** 준수로 API 일관성 확보
+- **클라이언트 친화적** 에러 응답 제공
+- **디버깅 용이성** 향상 (상세한 에러 정보)
+- **Spring Boot 3** 네이티브 지원
+
 ```json
 {
   "type": "https://api.ms.com/problems/validation",
@@ -74,6 +80,12 @@
 ### 2. Observability (관찰 가능성) ✅
 **Micrometer 기반 메트릭 수집**으로 애플리케이션 상태를 실시간으로 모니터링합니다.
 
+**기술 선택 이유:**
+- **프로덕션 환경**에서 필수적인 모니터링 기능
+- **Micrometer**는 Spring Boot 3의 표준 관찰 가능성 도구
+- **Prometheus, Grafana** 등과 쉽게 연동
+- **성능 병목 지점** 식별 및 최적화 가능
+
 **메트릭 종류:**
 - **카운터**: 작업 성공/실패 횟수
 - **타이머**: 작업 실행 시간
@@ -87,6 +99,12 @@
 
 ### 3. AOP 기반 메트릭 수집 ✅
 **관점 지향 프로그래밍**으로 메트릭 수집을 자동화합니다.
+
+**기술 선택 이유:**
+- **비즈니스 로직과 관심사 분리** (Cross-cutting concerns)
+- **코드 중복 제거** 및 **자동화** 달성
+- **일관된 메트릭 수집** 보장
+- **유지보수성** 향상 (메트릭 로직 변경 시 한 곳만 수정)
 
 ```java
 @PointMetrics(operation = "earn", description = "포인트 적립 작업")
@@ -104,6 +122,12 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 ### 4. Jakarta EE 9 네임스페이스 전환 ✅
 **javax.* → jakarta.*** 패키지 변경으로 최신 표준을 준수합니다.
 
+**기술 선택 이유:**
+- **Spring Boot 3** 필수 요구사항
+- **최신 Java EE 표준** 준수
+- **미래 지향적** 개발 환경 구축
+- **라이브러리 호환성** 확보
+
 **변경된 패키지:**
 - `javax.persistence.*` → `jakarta.persistence.*`
 - `javax.validation.*` → `jakarta.validation.*`
@@ -115,9 +139,15 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 **경량 스레드**로 동시성 처리 성능을 대폭 향상시킵니다.
 
 **성능 향상:**
-- 메모리 효율성 **1000배** 향상
+- 메모리 효율성 **1000배** 향상 (1MB → 1KB 스택)
 - 동시성 처리 능력 **무한대** 확장
 - 기존 ThreadPool 대비 **극적인 성능 개선**
+
+**기술 선택 이유:**
+- **I/O 집약적 애플리케이션**에 최적화 (DB, Redis, Kafka, HTTP)
+- **포인트 시스템** 특성상 대부분의 작업이 I/O 대기
+- **WebFlux 수준 성능**을 MVC 코드로 달성
+- **기존 코드 변경 없이** 성능 향상 가능
 
 **적용 위치:**
 - `VirtualThreadConfig` - Virtual Thread Executor 설정
@@ -132,8 +162,19 @@ server:
       enabled: true  # Tomcat Virtual Thread 활성화
 ```
 
+**주의사항:**
+- **CPU 집약적 작업**에서는 효과 제한적
+- **네이티브 라이브러리** 호환성 확인 필요
+- **ThreadLocal** 사용 시 주의 필요
+
 ### 2. CompletableFuture (Structured Concurrency 대체) ✅
 **비동기 병렬 처리**로 배치 작업의 성능을 최적화합니다.
+
+**기술 선택 이유:**
+- **Structured Concurrency**는 Preview 기능으로 프로덕션 부적합
+- **CompletableFuture**는 안정적이고 검증된 API
+- **Virtual Threads**와 함께 사용하여 최적 성능 달성
+- **병렬 처리**로 배치 작업 시간 단축
 
 **적용 위치:**
 - `PointBatchService` - 만료된 포인트 정리, 잔액 정산, 사용 통계
@@ -148,6 +189,12 @@ server:
 ### 3. Record Patterns (JEP 440) ✅
 **타입 안전한 데이터 모델링**으로 코드 가독성을 향상시킵니다.
 
+**기술 선택 이유:**
+- **Lombok 대신 Java 21 네이티브 기능** 활용
+- **불변 데이터 모델링**으로 안전한 코드 작성
+- **패턴 매칭**과 함께 사용하여 코드 간소화
+- **DTO/Value Object** 구현에 최적화
+
 **적용 위치:**
 - `PointValidationResult` - 검증 결과 반환
 - `PointHistoryStats` - 통계 데이터 모델링
@@ -160,6 +207,12 @@ server:
 
 ### 4. Sequenced Collections (JEP 431) ✅
 **순서 보장 컬렉션**으로 리스트 조작을 더 직관적으로 처리합니다.
+
+**기술 선택 이유:**
+- **포인트 히스토리**는 시간 순서가 중요한 데이터
+- **첫 번째/마지막 요소** 접근이 빈번한 작업
+- **역순 조회**가 필요한 비즈니스 로직
+- **API 가독성** 향상 및 코드 간소화
 
 **적용 위치:**
 - `PointHistoryService` - 포인트 히스토리 관리
