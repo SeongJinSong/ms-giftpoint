@@ -262,8 +262,8 @@ ON point_tx_history(order_id, tx_type, tx_order);
 **여러 디바이스에서 동시 포인트 작업 시 안전한 처리를 보장합니다.**
 
 ```java
+// SpEL 키 표현식을 제거하고, AOP에서 첫 번째 파라미터로부터 회원번호를 추출함
 @DistributedLock(
-    key = "member:#{#request.memberNumber}",
     lockTimeoutSeconds = 10,
     waitTimeoutSeconds = 5,
     failureMessage = "포인트 처리 중입니다. 잠시 후 다시 시도해주세요."
@@ -273,18 +273,18 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 }
 ```
 
-**특징:**
-- **SpEL 기반 동적 락**: 메서드 파라미터에서 회원번호 자동 추출
+**특징 (최종 적용):**
+- **파라미터 인트로스펙션 기반 락 키**: AOP가 메서드 첫 파라미터에서 회원번호를 추출하여 키 생성
 - **회원별 격리**: 다른 회원은 동시 처리 가능, 같은 회원은 순차 처리
 - **자동 락 관리**: AOP가 락 획득/해제 자동 처리
-- **사용자 친화적**: 명확한 에러 메시지 제공
+- **간결한 사용성**: 어노테이션에 락 키(SpEL) 지정 불필요
 
 ### 단순한 아키텍처
 **분산 락만으로 모든 동시성 문제 해결**
 
 ```java
-// 분산 락으로 회원별 순차 처리 보장
-@DistributedLock(key = "member:#{#request.memberNumber}")
+// 분산 락으로 회원별 순차 처리 보장 (SpEL 키 제거)
+@DistributedLock
 public EarnPointResponse earnPoint(EarnPointRequest request) {
     // 1. DB 트랜잭션으로 데이터 일관성 보장
     // 2. 단순 Redis SET으로 캐시 업데이트
@@ -295,7 +295,27 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 **제거된 복잡성:**
 - ❌ 낙관적 락 (@Version): 분산 락으로 대체
 - ❌ Redis Lua 스크립트: 분산 락으로 원자성 보장
+- ❌ SpEL 기반 키 지정: AOP가 파라미터에서 회원번호 자동 추출
 - ❌ 복잡한 예외 처리: 단순한 에러 메시지로 충분
+
+### Redis 잔액 캐시 TTL
+- Write-Through로 저장하는 회원 잔액 키(`member:balance:{memberNumber}`)에 **짧은 TTL(예: 10분)** 적용
+- 과거 실행 이력으로 키가 과도히 누적되는 문제를 완화
+- Cache-Aside 미스 시 DB 합산 후 TTL 포함 재적재
+
+### 우리가 AOP 기반 분산락을 선택한 이유
+- **요구사항 적합성**: 핵심 충돌 도메인은 “동일 회원 동시 요청”이며, 회원 단위 직렬화만으로 충분합니다. 분산락이 정확히 이 문제를 해결합니다.
+- **단순성/가독성**: 어노테이션 한 줄로 적용(AOP) → 서비스 코드 복잡도 최소화, 유지보수 용이.
+- **운영 안정성**: 락 획득/해제, 타임아웃, 실패 메시지를 일관되게 관리. 추가적인 재시도/보상 로직 부담이 낮음.
+- **비용 대비 효율**: 낙관적 락(@Version), Redis Lua 스크립트, 2PC 등의 고비용/복잡 대안 없이도 충분한 일관성/직렬화 달성.
+- **확장성**: 회원 수/요청 수가 증가해도 “동일 회원”만 직렬화하므로, 전체 시스템 병렬성은 유지.
+- **호환성**: 기존 MVC/블로킹 생태계 및 JPA/트랜잭션 모델과 충돌 없이 자연스럽게 동작. Virtual Threads와도 잘 어울림.
+
+비교 요약
+- ❌ 낙관적 락: 충돌 빈도가 높을수록 재시도/실패비용 증가, 코드 복잡도 상승
+- ❌ Redis Lua: 트랜잭션 경계(DB+Redis) 일관 적용이 어려워 운영/디버깅 난이도 상승
+- ❌ 이벤트/비동기 보상: 요구사항 대비 과도한 복잡성, 관측성/추적성 비용 증가
+- ✅ AOP 분산락: 요구 적합성+단순성+운영성 균형이 최적
 
 ### 동시성 문제 해결 시나리오
 
