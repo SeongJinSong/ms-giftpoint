@@ -1,155 +1,320 @@
-# 아키텍처 (AWS 기반, 핵심 요약)
+# 포인트 시스템 아키텍처
 
-## 목표
-- 고성능/일관성 포인트 시스템
-- Redis 선차감 + DB 진실원칙 + 만료/정합성 보정
+## 🎯 목표
+- **고성능 포인트 시스템**: Redis 기반 실시간 잔액 관리
+- **데이터 일관성**: Write-Through + Cache-Aside 하이브리드 패턴
+- **확장 가능한 설계**: AWS 기반 프로덕션 준비 아키텍처
 
-## 구성 개요 (Prod 상정)
-- 네트워크: VPC (공/사 서브넷), NAT Gateway
-- Ingress: CloudFront → ALB
-- Compute: ECS/EKS (API), Auto Scaling
-- 데이터: RDS(MySQL, Multi-AZ), ElastiCache Redis(Cluster)
-- 스트리밍: MSK(Kafka) ← 포인트 이벤트 발행(추후 정산/리포트/모니터링)
-- 배치/스케줄: Spring Batch on ECS(EKS CronJob)
-- 관측: CloudWatch/X-Ray/ALB Access Log, S3 아카이브
-- 보안: Security Group 최소화, KMS, Secrets Manager, IAM 최소권한
+## 🏗️ 시스템 구성 (프로덕션 상정)
+
+### 네트워크 및 보안
+- **VPC**: 공용/사설 서브넷 분리
+- **NAT Gateway**: 아웃바운드 트래픽 제어
+- **Security Group**: 최소 권한 원칙
+- **KMS**: 데이터 암호화
+- **Secrets Manager**: 민감 정보 관리
+
+### 애플리케이션 계층
+- **CloudFront**: CDN 및 글로벌 배포
+- **ALB**: 로드 밸런싱 및 SSL 종료
+- **ECS/EKS**: 컨테이너 기반 API 서버
+- **Auto Scaling**: 트래픽 기반 자동 확장
+
+### 데이터 계층
+- **RDS MySQL**: Multi-AZ 고가용성 DB
+- **ElastiCache Redis**: 클러스터 모드 캐시
+- **S3**: 로그 아카이브 및 백업
+
+### 모니터링 및 관측성
+- **CloudWatch**: 메트릭 및 로그 수집
+- **X-Ray**: 분산 추적
+- **ALB Access Log**: 트래픽 분석
+
+## 📊 아키텍처 다이어그램
 
 ```
-┌───────────────┐    ┌────────────────────────────────────────────┐
-│   Client      │ -> │  GiftPoint API Server (Spring Boot)         │
-└───────────────┘    └────────────────────────────────────────────┘
-                                               │
-                                      ┌────────▼──────────────────────────────┐
-                                      │  GiftPoint API Server (Spring Boot)  │
-                                      └───┬─────────┬─────────────────────────┘
-                                          │         │
-                              Lua 선차감  │         │  트랜잭션/조회
-                                          │         │
-                                  ┌───────▼───┐   ┌──▼──────────┐
-                                  │  Redis    │   │   RDS       │
-                                  │(ElastiCache)│ │ (MySQL)    │
-                                  └───────────┘   └─────────────┘
-                                           
-                                      이벤트 발행
+┌─────────────────┐    ┌──────────────────────────────────────────────┐
+│     Client      │ -> │        CloudFront (CDN)                      │
+└─────────────────┘    └──────────────────┬───────────────────────────┘
                                           │
-                                  ┌───────▼───────┐
-                                  │     MSK       │
-                                  │   (Kafka)     │
-                                  └───────────────┘
-
-                       ┌────────────────────────────────┐
-                       │  Batch/Scheduler (Spring Batch │
-                       │                                │
-                       └───────────┬─────────┬──────────┘
-                                   │         │
-                          만료 반영(DB)   캐시 Invalidate
-                                   │         │
-                             ┌─────▼───┐   ┌─▼─────┐
-                             │   RDS   │   │ Redis │
-                             └─────────┘   └───────┘
+                       ┌──────────────────▼───────────────────────────┐
+                       │              ALB (Load Balancer)             │
+                       └──────────────────┬───────────────────────────┘
+                                          │
+                       ┌──────────────────▼───────────────────────────┐
+                       │         ECS/EKS (API Servers)               │
+                       │      - Spring Boot 3 + Java 21              │
+                       │      - Virtual Threads                      │
+                       │      - Redis Write-Through                  │
+                       └─────────┬─────────────────┬──────────────────┘
+                                 │                 │
+                    Write-Through│                 │Cache-Aside + 트랜잭션
+                                 │                 │
+                    ┌────────────▼───┐      ┌──────▼──────────────┐
+                    │ ElastiCache    │      │    RDS MySQL        │
+                    │   (Redis)      │      │   (Multi-AZ)        │
+                    │ - Cluster Mode │      │ - 포인트 데이터      │
+                    │ - 잔액 캐시    │      │ - 트랜잭션 이력      │
+                    └────────────────┘      └─────────────────────┘
+                                                      │
+                       ┌──────────────────────────────┴─────────────────┐
+                       │         Batch/Scheduler                        │
+                       │    - 만료 포인트 정리 (@Scheduled)              │
+                       │    - 데이터 정합성 검증                         │
+                       │    - 캐시 무효화                               │
+                       └────────────────────────────────────────────────┘
 ```
 
-## 본 프로젝트 구현(간소화)
-- 스트리밍: Kafka 미구현 → @Async 비동기 처리로 대체
-- 배치: Spring Batch 대신 @Scheduled(cron) 사용
-- Redis: 선차감(Lua 원자 차감), Cache-Aside, 취소시 DB우선 + 캐시 무효화
-- 만료 경합 정책: 최종 DB 검증 실패 시 주문 취소 + Redis 보정 + 사용자 안내
+## 🔄 데이터 플로우 전략
 
-## 데이터/캐시 전략
-- 잔액 키: `point:balance:{mem_no}` (String, TTL 24h)
-- 조회: Cache-Aside (MISS 시 DB→SETEX)
-- 사용(차감): Lua 스크립트로 원자적 차감 → 비동기로 DB 반영 → 실패 시 Redis 보정(INCRBY) + 재시도
-- 취소: DB 우선 처리 → 성공 시 캐시 삭제(Invalidate)
-- 적립: DB 성공 후 캐시가 있으면 INCRBY, 없으면 무시(다음 조회 시 채움)
-
-## 만료 처리 시나리오
-- Prod: Spring Batch(또는 EKS CronJob)로 만료 포인트 스캔 → DB에서 만료 반영 → 해당 회원 캐시 무효화
-- Project: @Scheduled로 동일 로직 수행
-
-### 만료 경합 예외
-- 상황: 만료 배치가 Redis 무효화하기 전에 주문(포인트 사용)이 도착
-- 대응 원칙: DB 최종 검증(진실 원칙)
-  1) Redis 차감 성공 후에도, DB 반영 시 인스턴스 만료/잔액 검증 필수
-  2) 검증 실패(만료/잔액부족)면 거래 실패 처리(롤백) + Redis 보정(INCRBY) + 사용자 안내
-- 보완안(선제 인밸리데이트): 만료 시각 T 이전 Δ(예: 5분)부터 해당 인스턴스가 포함된 회원 캐시를 미리 삭제
-  - 장점: 경합 감소
-  - 단점: T-Δ~T 동안 Cache Miss 증가(성능 약간 저하)
-
-권장: DB 최종 검증은 항상 수행, 트래픽 특성 따라 Δ-선제 인밸리데이트 옵션 적용
-
-## 경합 시 주문 취소 정책 (실무 권장)
-비동기 처리 중 DB 최종 검증에서 아래 조건이 발생하면 단순/안전하게 "주문 취소"로 처리합니다.
-
-- 조건: 주문시각 ≤ expired_at 검증에서 인스턴스가 만료됐거나, 사용액 > DB 기준 잔액
-
-처리 절차:
-1) 주문 상태 전이: 결제 차단 또는 주문 취소
-2) Redis 보정: 선차감했던 잔액을 INCRBY로 복구
-3) 이력 기록: `point_tx_history`에 실패 사유(예: INSUFFICIENT_AFTER_EXPIRE) 남김
-4) 사용자 응답: "포인트 만료/잔액 부족으로 결제 실패" 메시지 반환(대체 결제 유도)
-
-보완(선택): 만료 Δ분 전 선제 Invalidate로 레이스 확률 감소. 빈도/성능을 보고 운영에서 조정
-
-운영 가이드:
-- 멱등키: (order_id + tx_type)로 중복 처리 방지
-- 모니터링: 해당 실패 케이스 발생 건수 지표화(임계 초과 시 Δ 조정)
-- SLA/UX: 실패를 빠르게 응답, 대체 수단 안내
-
-## 이벤트 처리 (Prod vs Project)
-- Prod: 트랜잭셔널 아웃박스 + Debezium → MSK 발행 → 다수 컨슈머(정산/리포팅/알림)
-- Project: 서비스 계층에서 @Async로 비동기 DB 반영/후속 작업 수행
-
-## 시퀀스 다이어그램 (핵심 흐름)
-
-### 포인트 사용(Use)
-```
-Client → API: POST /points/use
-API → Redis(Lua): GET+검증+DECRBY (원자)
-alt 차감 실패
-  API → Client: 잔액 부족
-else 차감 성공
-  API → Async Worker: DB 반영 요청
-  Async → DB: point_instance 차감, point_tx_history 기록, point_balance 갱신
-  alt DB 검증 실패(만료/잔액 모순)
-    Async → Redis: INCRBY 보정
-    Async → API/Client: 거래 실패
-  else 성공
-    Async → OK
-  end
-  API → Client: 처리 수락(최종 결과 비동기 반영)
-end
+### 1. Write-Through 패턴 (포인트 변경)
+```java
+@Transactional
+public EarnPointResponse earnPoint(EarnPointRequest request) {
+    // 1. DB 트랜잭션 처리
+    PointInstance pointInstance = createPointInstance(request);
+    PointTxHistory txHistory = createTxHistory(request);
+    
+    // 2. Redis Write-Through (트랜잭션 성공 후)
+    redisService.setMemberBalance(memberNumber, newBalance);
+    
+    return response;
+}
 ```
 
-### 포인트 취소(Use Cancel)
+### 2. Cache-Aside 패턴 (잔액 조회)
+```java
+public Long getMemberPointBalance(Long memberNumber) {
+    // 1. Redis 조회 시도
+    Long cachedBalance = redisService.getMemberBalance(memberNumber);
+    
+    if (cachedBalance != null) {
+        return cachedBalance; // Cache Hit
+    }
+    
+    // 2. DB에서 실시간 계산
+    Long dbBalance = calculateBalanceFromDB(memberNumber);
+    
+    // 3. Redis 캐시 저장
+    redisService.setMemberBalance(memberNumber, dbBalance);
+    
+    return dbBalance;
+}
 ```
-Client → API: POST /points/cancel
-API → DB: 원본 거래/인스턴스 조회, 만료여부/복원/신규적립 처리
-API → Redis: DEL point:balance:{mem_no} (Invalidate)
-API → Client: OK
+
+## 🚀 핵심 기능 플로우
+
+### 포인트 적립 (Earn)
+```
+Client → API: POST /api/points/earn
+API → Validation: 적립 금액 및 한도 검증
+API → DB Transaction: 
+  - PointInstance 생성
+  - PointTxHistory 기록
+  - 사후 트리밍 (한도 초과 시)
+API → Redis: Write-Through 잔액 업데이트
+API → Client: 적립 완료 응답
 ```
 
-### 포인트 만료(Expire)
+### 포인트 사용 (Use)
 ```
-Scheduler(@Scheduled) → DB: 만료 대상 스캔
-Scheduler → DB: 만료 반영(사용불가 처리, 잔액 0 or 상태 플래그)
-Scheduler → Redis: DEL point:balance:{mem_no}
+Client → API: POST /api/points/use
+API → Redis: Cache-Aside 잔액 조회
+API → DB Transaction:
+  - 사용 가능한 PointInstance 조회 (우선순위)
+  - PointInstance 차감
+  - PointTxHistory 기록
+API → Redis: Write-Through 잔액 업데이트
+API → Client: 사용 완료 응답
 ```
 
-## 장애/정합성
-- Redis 장애: DB Fallback(잔액 FOR UPDATE 조회)로 처리, 성능 저하 허용
-- 비동기 실패: 재시도 큐, 실패 누적 알림, 수동 보정 툴
-- 불일치 검증: 야간 배치로 `point_balance` ↔ SUM(point_instance.point_balance) 비교, 자동 보정/알림
+### 포인트 취소 (Cancel)
+```
+Client → API: POST /api/points/cancel
+API → DB Transaction:
+  - 원본 거래 검증
+  - PointInstance 복원/생성
+  - PointTxHistory 기록
+API → Redis: Write-Through 잔액 업데이트
+API → Client: 취소 완료 응답
+```
 
-## 스키마/인덱스 상응성
-- 사용 조회 최적화: point_instance (mem_no, point_type DESC, expired_at ASC, point_balance)
-- 취소 최적화(커버링): point_tx_history (order_id, tx_type, point_no, amount)
+## ⏰ 배치 처리 시스템
 
-## 운영 파라미터(예시)
-- Redis TTL: 24h
-- 선제 인밸리데이트 Δ: 5분(트래픽/성능에 맞춰 조정)
-- 재시도 정책: 지수 백오프(최대 N회), DLQ 이동
+### 만료 포인트 정리 배치
+```java
+@Scheduled(cron = "0 0 * * * *") // 매시간 실행
+public void cleanupExpiredPoints() {
+    // 1. 만료된 PointInstance 조회
+    List<PointInstance> expiredPoints = findExpiredPoints();
+    
+    // 2. 만료 처리
+    expiredPoints.forEach(point -> {
+        point.setPointBalance(0L);
+        recordExpiredTransaction(point);
+    });
+    
+    // 3. 영향받은 회원의 Redis 캐시 무효화
+    invalidateAffectedMemberCache(expiredPoints);
+}
+```
 
-## 요약
-- Redis 선차감 + DB 최종 검증으로 성능/정합성 균형
-- 만료 경합은 DB 최종 검증으로 안전 처리, 필요 시 선제 인밸리데이트 보완
-- Prod는 MSK/Batch, Project는 Async/Scheduled로 현실적 구현
+### 데이터 정합성 검증 배치
+```java
+@Scheduled(cron = "0 0 1 * * *") // 매일 새벽 1시
+public void checkDataIntegrity() {
+    // 1. DB 기준 잔액 vs Redis 캐시 비교
+    // 2. 불일치 발견 시 Redis 업데이트
+    // 3. 알람 발송
+}
+```
+
+## 🛡️ 장애 대응 및 복구
+
+### Redis 장애 시나리오
+```java
+public Long getMemberPointBalance(Long memberNumber) {
+    try {
+        // Redis 조회 시도
+        return redisService.getMemberBalance(memberNumber);
+    } catch (RedisConnectionException e) {
+        // Fallback: DB에서 직접 계산
+        log.warn("Redis 연결 실패, DB Fallback 사용: {}", memberNumber);
+        return calculateBalanceFromDB(memberNumber);
+    }
+}
+```
+
+### 데이터 불일치 복구
+```java
+@EventListener
+public void handleDataInconsistency(DataInconsistencyEvent event) {
+    // 1. 영향받은 회원 식별
+    // 2. DB 기준으로 Redis 재계산
+    // 3. 관리자 알림
+    // 4. 복구 로그 기록
+}
+```
+
+## 📈 성능 최적화 전략
+
+### 1. Virtual Threads 활용
+- **동시성 처리**: Java 21 Virtual Threads로 대량 요청 처리
+- **메모리 효율성**: 기존 대비 1000배 메모리 효율
+- **I/O 최적화**: DB/Redis 대기 시간 최소화
+
+### 2. 인덱스 최적화
+```sql
+-- 포인트 사용 시 최적화
+CREATE INDEX idx_point_instance_use 
+ON point_instance(mem_no, point_type ASC, expired_at ASC, point_balance);
+
+-- 만료 포인트 조회 최적화
+CREATE INDEX idx_point_instance_expired 
+ON point_instance(expired_at, point_balance);
+
+-- 거래 이력 조회 최적화
+CREATE INDEX idx_point_tx_history_order 
+ON point_tx_history(order_id, tx_type, tx_order);
+```
+
+### 3. 캐시 전략
+- **적절한 TTL**: 회원별 최대 한도 1시간 TTL
+- **캐시 워밍업**: 주요 회원 사전 로딩
+- **배치 무효화**: 만료 처리 시 선택적 캐시 클리어
+
+## 🔍 모니터링 및 알람
+
+### 핵심 메트릭
+```yaml
+# 성능 메트릭
+- api.response.time: <100ms (95th percentile)
+- cache.hit.rate: >95%
+- db.connection.pool.usage: <80%
+
+# 비즈니스 메트릭
+- point.earn.count: 일일 적립 건수
+- point.use.count: 일일 사용 건수
+- point.expire.count: 일일 만료 건수
+
+# 시스템 메트릭
+- redis.memory.usage: <80%
+- db.cpu.utilization: <70%
+- virtual.threads.count: 모니터링
+```
+
+### 알람 설정
+```yaml
+# 긴급 알람
+- redis.connection.failure: 즉시
+- db.connection.failure: 즉시
+- data.integrity.violation: 즉시
+
+# 경고 알람
+- cache.hit.rate < 90%: 10분 지연
+- api.response.time > 200ms: 5분 지연
+- error.rate > 1%: 5분 지연
+```
+
+## 🔧 운영 가이드
+
+### 배포 전략
+```bash
+# Blue-Green 배포
+1. 새 버전을 Green 환경에 배포
+2. Health Check 통과 확인
+3. ALB 트래픽을 Green으로 전환
+4. Blue 환경 모니터링 후 제거
+```
+
+### 캐시 관리
+```bash
+# 캐시 워밍업
+curl -X POST http://localhost:8080/api/points/cache/warmup
+
+# 전체 캐시 클리어
+curl -X DELETE http://localhost:8080/api/points/cache/all
+
+# 특정 회원 캐시 클리어
+curl -X DELETE http://localhost:8080/api/points/cache/member/1
+```
+
+### 데이터 백업
+```bash
+# RDS 자동 백업: 7일 보관
+# Redis 스냅샷: 일일 백업
+# 트랜잭션 로그: S3 아카이브
+```
+
+## 🎯 확장성 고려사항
+
+### 수평 확장
+- **API 서버**: ECS/EKS Auto Scaling
+- **Redis**: ElastiCache 클러스터 모드
+- **DB**: Read Replica 추가
+
+### 수직 확장
+- **인스턴스 타입**: 트래픽에 따른 스케일업
+- **커넥션 풀**: 동적 조정
+- **메모리 할당**: JVM 튜닝
+
+## 📋 요약
+
+### 핵심 아키텍처 특징
+- **하이브리드 캐싱**: Write-Through + Cache-Aside
+- **Virtual Threads**: Java 21 기반 고성능 동시성
+- **데이터 일관성**: DB 우선, Redis 보조 전략
+- **자동 복구**: 장애 시 Fallback 메커니즘
+
+### 기술 스택
+- **Backend**: Spring Boot 3, Java 21, Virtual Threads
+- **Database**: MySQL (RDS Multi-AZ)
+- **Cache**: Redis (ElastiCache Cluster)
+- **Infrastructure**: AWS ECS/EKS, ALB, CloudFront
+- **Monitoring**: CloudWatch, X-Ray, Micrometer
+
+### 운영 우수성
+- **자동화**: 배치 처리 및 모니터링
+- **확장성**: 트래픽 증가에 대응 가능
+- **안정성**: 장애 대응 및 복구 전략
+- **관측성**: 상세한 메트릭 및 알람
