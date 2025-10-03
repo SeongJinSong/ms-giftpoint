@@ -3,14 +3,15 @@ package com.ms.giftpoint.domain.point.service;
 import com.ms.giftpoint.domain.point.enums.ConfigKey;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import java.time.Duration;
 
 /**
- * Redis 서비스 (캐시 무효화 전용)
- * - 설정값 조회는 @Cacheable 사용
- * - 설정 변경 시 캐시 무효화만 담당
+ * Redis 서비스
+ * - 설정값 캐시 무효화
+ * - 회원 포인트 잔액 캐시 관리 (Write-Through)
+ * - 분산 락으로 동시성 제어되므로 단순 SET/GET 사용
  */
 @Slf4j
 @Service
@@ -36,6 +37,8 @@ public class RedisService {
     }
 
     private static final String BALANCE_KEY_PREFIX = "member:balance:";
+    // 잔액 캐시 TTL (짧게 유지)
+    private static final Duration BALANCE_TTL = Duration.ofMinutes(10);
 
     /**
      * 회원 포인트 잔액 조회 (Redis)
@@ -61,7 +64,8 @@ public class RedisService {
      */
     public void setMemberBalance(Long memberNumber, Long balance) {
         String key = BALANCE_KEY_PREFIX + memberNumber;
-        redisTemplate.opsForValue().set(key, balance.toString());
+        // TTL 적용하여 키가 과도하게 누적되지 않도록 관리
+        redisTemplate.opsForValue().set(key, balance.toString(), BALANCE_TTL);
         log.info("Redis에 잔액 저장: memberNumber={}, balance={}", memberNumber, balance);
     }
 
@@ -73,4 +77,5 @@ public class RedisService {
         redisTemplate.delete(key);
         log.info("Redis에서 잔액 삭제: memberNumber={}", memberNumber);
     }
+
 }
