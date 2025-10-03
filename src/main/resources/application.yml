@@ -1,6 +1,12 @@
 # 서버 설정
 server:
   port: 8080
+  tomcat:
+    threads:
+      max: 200        # 최대 200개 스레드
+      min-spare: 10   # 최소 10개 스레드
+  virtual-threads:
+    enabled: true     # Tomcat Virtual Thread 활성화
 
 # 애플리케이션 정보
 spring:
