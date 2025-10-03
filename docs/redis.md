@@ -12,7 +12,7 @@
 키: member:balance:{mem_no}
 타입: String
 값: 포인트 잔액 (Long)
-TTL: 없음 (명시적 삭제만)
+TTL: 10분 (짧은 TTL로 키 누적 방지)
 예시: member:balance:1 → "15000"
 ```
 
@@ -127,7 +127,8 @@ public class RedisService {
     // 잔액 저장 (Write-Through)
     public void setMemberBalance(Long memberNumber, Long balance) {
         String key = "member:balance:" + memberNumber;
-        redisTemplate.opsForValue().set(key, balance.toString());
+        // 짧은 TTL 적용으로 과거 실행 이력으로 인한 키 누적을 방지
+        redisTemplate.opsForValue().set(key, balance.toString(), Duration.ofMinutes(10));
     }
     
     // 잔액 삭제 (캐시 무효화)
@@ -162,7 +163,7 @@ public void checkDataIntegrity() {
 
 ### 1. 캐시 히트율 향상
 - **Write-Through**: 변경 시 즉시 캐시 업데이트
-- **적절한 TTL**: 최대 보유 한도는 1시간 TTL
+- **적절한 TTL**: 회원 잔액 10분 TTL, 한도 값은 1시간 TTL
 - **배치 예열**: 주요 회원 잔액 사전 로딩
 
 ### 2. 메모리 효율성

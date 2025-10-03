@@ -386,18 +386,10 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 - **설정 가능한 제한** 하드코딩 없는 유연한 정책
 - **Redis 캐싱** 설정값 성능 최적화
 
-## 💾 Redis 기반 잔액 관리 아키텍처
+## 💾 Redis 기반 잔액 관리 (요약)
+상세 설계는 `docs/redis.md`를 참조하세요. 본 README는 개요만 제공합니다.
 
-### 핵심 설계 원칙
-**Redis Write-Through + Cache-Aside** 하이브리드 패턴으로 성능과 정합성을 동시에 확보합니다.
-
-**설계 목표:**
-- **성능 최적화**: 잔액 조회 시 DB 부하 최소화
-- **데이터 정합성**: DB가 Single Source of Truth
-- **확장성**: Redis 장애 시에도 시스템 정상 동작
-- **실시간성**: 포인트 변경 즉시 반영
-
-### 데이터 계층 구조
+### 데이터 계층 구조 (요약)
 
 #### 1. DB (Single Source of Truth)
 ```
@@ -412,7 +404,7 @@ member_point.max_point_balance (개인별 한도)
 - **감사 추적**: 모든 거래 이력 영구 보관
 - **복구 가능성**: Redis 장애 시 DB에서 재계산 가능
 
-#### 2. Redis (Performance Layer)
+#### 2. Redis (Performance Layer, 요약)
 ```
 member:balance:{memberNumber} → 잔액 (String)
 config::{configKey} → 설정값 (String)
@@ -425,9 +417,9 @@ memberPointMax::{memberNumber} → 개인별 한도 (String)
 - **설정값 캐싱**: 자주 읽는 설정값 캐싱
 - **임시 장애 허용**: 캐시 미스 시 DB에서 재계산
 
-### 캐싱 전략
+### 캐싱 전략 (요약)
 
-#### Write-Through 패턴 (적립/사용/취소)
+#### Write-Through 패턴
 **포인트 변경 시 DB와 Redis를 동시에 업데이트**합니다.
 
 ```java
@@ -451,7 +443,7 @@ redisService.setMemberBalance(memberNumber, newBalance);
 - `PointService.usePoint()` - 사용 시 잔액 감소
 - `PointService.useCancel()` - 사용 취소 시 잔액 증가
 
-#### Cache-Aside 패턴 (잔액 조회)
+#### Cache-Aside 패턴
 **Redis 먼저 확인 → Cache Miss 시 DB 계산 → Redis 저장**
 
 ```java
@@ -478,7 +470,7 @@ redisService.setMemberBalance(memberNumber, actualBalance);
 - `MemberPointService.getMemberPointBalance()` - 잔액 조회
 - `MemberPointService.getMemberPoint()` - 회원 포인트 정보 조회
 
-### 데이터 정합성 보장
+### 데이터 정합성 보장 (요약)
 
 #### 배치 검증 (1시간마다)
 ```java
@@ -515,7 +507,7 @@ try {
 return pointInstanceRepository.sumAvailablePointBalanceByMemberNumber(memberNumber);
 ```
 
-#### 만료 포인트 정리 (1시간마다)
+#### 만료 포인트 정리 (요약)
 매 시 정각 실행 (cron: `0 0 * * * *`)
 ```java
 @Scheduled(cron = "0 0 * * * *")
@@ -548,7 +540,7 @@ public void cleanupExpiredPoints() {
 - `member_point` 업데이트 없음 (Redis는 다음 조회 시 DB 기준으로 재계산)
 - 감사/감시 목적의 `EXPIRED` 이력만 남김
 
-### 성능 최적화
+### 성능 최적화 (요약)
 
 #### 1. DB 쿼리 최적화
 ```sql
