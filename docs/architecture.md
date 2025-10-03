@@ -280,10 +280,10 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 - **간결한 사용성**: 어노테이션에 락 키(SpEL) 지정 불필요
 
 ### 단순한 아키텍처
-**분산 락만으로 모든 동시성 문제 해결**
+**Redis 분산 락만으로 모든 동시성 문제 해결**
 
 ```java
-// 분산 락으로 회원별 순차 처리 보장 (SpEL 키 제거)
+// Redis 분산 락으로 회원별 순차 처리 보장 (SpEL 키 제거)
 @DistributedLock
 public EarnPointResponse earnPoint(EarnPointRequest request) {
     // 1. DB 트랜잭션으로 데이터 일관성 보장
@@ -293,7 +293,7 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 ```
 
 **제거된 복잡성:**
-- ❌ 낙관적 락 (@Version): 분산 락으로 대체
+- ❌ 낙관적 락 (@Version): Redis 분산 락으로 대체
 - ❌ Redis Lua 스크립트: 분산 락으로 원자성 보장
 - ❌ SpEL 기반 키 지정: AOP가 파라미터에서 회원번호 자동 추출
 - ❌ 복잡한 예외 처리: 단순한 에러 메시지로 충분
@@ -303,8 +303,8 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 - 과거 실행 이력으로 키가 과도히 누적되는 문제를 완화
 - Cache-Aside 미스 시 DB 합산 후 TTL 포함 재적재
 
-### 우리가 AOP 기반 분산락을 선택한 이유
-- **요구사항 적합성**: 핵심 충돌 도메인은 “동일 회원 동시 요청”이며, 회원 단위 직렬화만으로 충분합니다. 분산락이 정확히 이 문제를 해결합니다.
+### 우리가 AOP 기반 분산 락을 선택한 이유
+- **요구사항 적합성**: 핵심 충돌 도메인은 "동일 회원 동시 요청"이며, 회원 단위 직렬화만으로 충분합니다. Redis 분산 락이 정확히 이 문제를 해결합니다.
 - **단순성/가독성**: 어노테이션 한 줄로 적용(AOP) → 서비스 코드 복잡도 최소화, 유지보수 용이.
 - **운영 안정성**: 락 획득/해제, 타임아웃, 실패 메시지를 일관되게 관리. 추가적인 재시도/보상 로직 부담이 낮음.
 - **비용 대비 효율**: 낙관적 락(@Version), Redis Lua 스크립트, 2PC 등의 고비용/복잡 대안 없이도 충분한 일관성/직렬화 달성.
@@ -315,7 +315,7 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 - ❌ 낙관적 락: 충돌 빈도가 높을수록 재시도/실패비용 증가, 코드 복잡도 상승
 - ❌ Redis Lua: 트랜잭션 경계(DB+Redis) 일관 적용이 어려워 운영/디버깅 난이도 상승
 - ❌ 이벤트/비동기 보상: 요구사항 대비 과도한 복잡성, 관측성/추적성 비용 증가
-- ✅ AOP 분산락: 요구 적합성+단순성+운영성 균형이 최적
+- ✅ AOP 분산 락: 요구 적합성+단순성+운영성 균형이 최적
 
 ### 동시성 문제 해결 시나리오
 
@@ -391,6 +391,7 @@ curl -X DELETE http://localhost:8080/api/points/cache/member/1
 ### 핵심 아키텍처 특징
 - **하이브리드 캐싱**: Write-Through + Cache-Aside
 - **Virtual Threads**: Java 21 기반 고성능 동시성
+- **분산 락**: Redis 기반 회원별 동시성 제어
 - **데이터 일관성**: DB 우선, Redis 보조 전략
 - **자동 복구**: 장애 시 Fallback 메커니즘
 
@@ -406,3 +407,66 @@ curl -X DELETE http://localhost:8080/api/points/cache/member/1
 - **확장성**: 트래픽 증가에 대응 가능
 - **안정성**: 장애 대응 및 복구 전략
 - **관측성**: 상세한 메트릭 및 알람
+
+## 🚀 향후 개선 방향
+
+### 1. RedLock 분산락 도입
+**현재 Redis 분산 락의 한계를 극복하기 위한 고가용성 솔루션**
+
+```java
+// RedLock 구현 예시
+public class RedLockService {
+    private final List<RedisTemplate<String, String>> redisInstances;
+    
+    public boolean tryRedLock(String resource, String value, long expireTime) {
+        int successCount = 0;
+        for (RedisTemplate<String, String> redis : redisInstances) {
+            if (redis.opsForValue().setIfAbsent(resource, value, Duration.ofMillis(expireTime))) {
+                successCount++;
+            }
+        }
+        return successCount >= (redisInstances.size() / 2 + 1);
+    }
+}
+```
+
+**장점:**
+- **고가용성**: 일부 Redis 장애 시에도 락 유지
+- **분산 환경**: 여러 Redis 인스턴스에 분산 락 설정
+- **안정성**: 네트워크 분할 상황에서도 안전
+
+**적용 시점:**
+- Redis 클러스터 환경 도입 시
+- 99.99% 이상의 고가용성 요구 시
+- 금융 거래 수준의 중요도가 필요한 경우
+
+### 2. Redis 클러스터 구성
+**현재 단일 Redis 인스턴스의 SPOF(Single Point of Failure) 해결**
+
+```yaml
+# Redis 클러스터 설정 예시
+spring:
+  redis:
+    cluster:
+      nodes:
+        - redis-node-1:6379
+        - redis-node-2:6379
+        - redis-node-3:6379
+      max-redirects: 3
+```
+
+**장점:**
+- **고가용성**: 노드 장애 시 자동 페일오버
+- **확장성**: 수평적 확장 가능
+- **성능**: 샤딩을 통한 성능 향상
+
+### 3. 분산락 vs 분산락 비교
+
+| 구분 | 현재 (Redis 분산 락) | 향후 (RedLock 분산락) |
+|------|-------------------|---------------------|
+| **Redis 인스턴스** | 단일 | 다중 (3개 이상) |
+| **가용성** | Redis 장애 시 락 손실 | 일부 장애 시에도 락 유지 |
+| **복잡도** | 단순 | 복잡 |
+| **성능** | 높음 | 중간 |
+| **비용** | 낮음 | 높음 |
+| **적용 시점** | 현재 | 고가용성 요구 시 |

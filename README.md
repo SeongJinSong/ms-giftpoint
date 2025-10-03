@@ -536,7 +536,7 @@ public void cleanupExpiredPoints() {
 ```
 
 **특징:**
-- 조회/사용 쿼리에서 이미 만료분을 제외하므로 동시성 이슈 없음
+- 조회/사용 쿼리에서 이미 만료분을 제외하므로 동시성 이슈 없음 (Redis 분산 락으로 추가 보장)
 - `member_point` 업데이트 없음 (Redis는 다음 조회 시 DB 기준으로 재계산)
 - 감사/감시 목적의 `EXPIRED` 이력만 남김
 
@@ -596,7 +596,7 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 #### 안정성
 - **Redis 장애**: 자동으로 DB 조회로 전환
 - **DB 장애**: Redis에서 최신 잔액 제공
-- **동시성 제어**: DB 트랜잭션으로 보장
+- **동시성 제어**: Redis 분산 락 + DB 트랜잭션으로 보장
 
 #### 운영
 - **모니터링**: Redis 적중률, DB 쿼리 시간 추적
@@ -768,7 +768,7 @@ SPRING_PROFILES_ACTIVE=prod
 ### 🔄 향후 계획
 
 #### 비즈니스 로직 확장
-- [ ] 동시성 제어 (Optimistic/Pessimistic Lock)
+- [ ] 고급 동시성 제어 (RedLock 분산락, Optimistic/Pessimistic Lock)
 - [ ] 만료 포인트 배치 처리
 - [ ] API 문서화 (Swagger/SpringDoc)
 - [ ] 성능 테스트
@@ -778,6 +778,12 @@ SPRING_PROFILES_ACTIVE=prod
 - [ ] **AOP 메트릭** 고도화
 - [ ] **Problem Details** 에러 코드 표준화
 - [ ] **Observability** 대시보드 구축
+
+#### 고가용성 및 확장성
+- [ ] **RedLock 분산락** 도입 (Redis 클러스터 환경 대응)
+- [ ] **Redis 클러스터** 구성 (고가용성)
+- [ ] **DB 샤딩** 전략 (대용량 데이터 처리)
+- [ ] **마이크로서비스** 분리 (도메인별 독립 배포)
 
 #### 모니터링 및 로깅 강화
 - [ ] **Prometheus + Grafana** 대시보드
