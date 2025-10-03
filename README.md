@@ -1,16 +1,18 @@
-# 무료 포인트 시스템 API
+# MS GiftPoint - 무료 포인트 시스템 API
 
 ## 📋 프로젝트 개요
 
 사용자의 포인트 적립, 사용, 취소 등의 기능을 제공하는 포인트 시스템 API입니다.  
-RESTful API를 통해 포인트 관리 기능을 제공합니다.
+1원 단위까지 정확한 포인트 추적과 우선순위 기반 사용 정책을 지원합니다.
 
 ## 🛠️ 기술 스택
 
 - **Java 21**
 - **Spring Boot 3.2.0**
 - **Spring Data JPA**
-- **H2 Database** (인메모리)
+- **H2 Database** (TCP 모드)
+- **Redis** (캐싱)
+- **Kafka** (비동기 처리)
 - **Gradle 8.x**
 - **Lombok**
 
@@ -53,8 +55,8 @@ java -jar build/libs/ms-giftpoint-1.0.0.jar
 ```
 
 ### 5. 애플리케이션 접속
-- **API 서버**: http://localhost:8080/api
-- **H2 콘솔**: http://localhost:8080/api/h2-console
+- **API 서버**: http://localhost:8080
+- **H2 콘솔**: http://localhost:8080/h2-console
   - JDBC URL: `jdbc:h2:tcp://localhost:9093/mem:giftpoint`
   - Username: `sa`
   - Password: (비어있음)
@@ -84,48 +86,49 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 ## 📚 API 엔드포인트
 
 ### Spring Boot Actuator
-- `GET /api/actuator/health` - 애플리케이션 상태 확인
-- `GET /api/actuator` - 사용 가능한 엔드포인트 목록
+- `GET /actuator/health` - 애플리케이션 상태 확인
+- `GET /actuator` - 사용 가능한 엔드포인트 목록
 
-### 포인트 관리 (설계/전략 문서)
-- ERD: `docs/erd.md`
-- Redis 전략: `docs/redis.md`
-- 아키텍처: `docs/architecture.md`
-
-### 포인트 관리 (엔드포인트 계획)
+### 포인트 관리 API (구현 완료)
 - `POST /api/points/earn` - 포인트 적립
-- `POST /api/points/earn/cancel` - 포인트 적립 취소(사용 이력이 있으면 불가)
-- `POST /api/points/use` - 포인트 사용 (Redis Lua 선차감)
+- `POST /api/points/earn/cancel` - 포인트 적립 취소
+- `POST /api/points/use` - 포인트 사용
 - `POST /api/points/use/cancel` - 포인트 사용 취소
-- `GET /api/points/balance/{memNo}` - 포인트 잔액 조회
+
+### 설계 문서
+- **ERD**: `docs/erd.md` - 데이터베이스 설계
+- **Redis 전략**: `docs/redis.md` - 캐싱 전략
+- **아키텍처**: `docs/architecture.md` - AWS 아키텍처
 
 ## 🗄️ 데이터베이스 스키마
 
-### 주요 엔티티 (구현 예정)
-- **User** - 사용자 정보
-- **Point** - 포인트 정보
-- **PointTransaction** - 포인트 거래 내역
-- **PointUsage** - 포인트 사용 내역
+### 주요 엔티티 (구현 완료)
+- **point_balance** - 회원별 포인트 잔액
+- **point_instance** - 개별 포인트 인스턴스 (생명주기 관리)
+- **point_tx_history** - 포인트 거래 이력 (1원 단위 추적)
+- **point_config** - 시스템 설정 (Key-Value)
 
 ## 📋 핵심 기능
 
-### 1. 포인트 적립
-- 1원 ~ 10만원 범위 내 적립 가능
-- 개인별 최대 보유 금액 제한
-- 관리자 수기 지급 포인트 구분
-- 만료일 설정 (1일 ~ 5년)
+### 1. 포인트 적립 ✅
+- 1원 ~ 10만원 범위 내 적립 가능 (설정 가능)
+- 개인별 최대 보유 금액 제한 (설정 가능)
+- MANUAL/NORMAL 포인트 타입 구분
+- 만료일 설정 (1일 ~ 5년, 설정 가능)
+- 1원 단위 정확한 추적
 
-### 2. 포인트 사용
+### 2. 포인트 사용 ✅
 - 주문 시에만 사용 가능
-- 수기 지급 포인트 우선 사용
-- 만료일 짧은 순서로 사용
-- 주문별 사용 내역 추적
+- **MANUAL 포인트 우선 사용**
+- **만료일 짧은 순서로 사용**
+- 주문별 사용 내역 상세 추적
+- 여러 포인트에서 차감 시 내역 반환
 
-### 3. 포인트 취소
-- 적립 취소: 사용되지 않은 경우만 가능
-- 사용 취소: 전체/부분 취소 가능
-- 만료된 포인트 취소 시 신규 적립 처리
- - 경합 시 주문 취소 정책: 만료/잔액부족이면 주문 취소 + Redis 보정
+### 3. 포인트 취소 ✅
+- **적립 취소**: 사용되지 않은 경우만 가능
+- **사용 취소**: 전체/부분 취소 가능
+- **만료된 포인트 취소 시 신규 적립 처리**
+- 역순으로 취소 (최근 사용부터)
 
 ## 🔧 개발 환경 설정
 
@@ -143,17 +146,26 @@ SPRING_PROFILES_ACTIVE=dev
 SPRING_PROFILES_ACTIVE=prod
 ```
 
-## 📝 개발 계획
+## 📝 개발 현황
 
-- [x] Java 21, Spring Boot 3.x, H2 환경 구성
-- [ ] ERD 설계 및 문서화
-- [ ] AWS 아키텍처 구성도 작성
-- [ ] 포인트 적립 API 구현
-- [ ] 포인트 적립 취소 API 구현
-- [ ] 포인트 사용 API 구현
-- [ ] 포인트 사용 취소 API 구현
-- [ ] 단위 테스트 작성
-- [ ] 통합 테스트 작성
+### ✅ 완료된 기능
+- [O] Java 21, Spring Boot 3.x, H2 환경 구성
+- [O] ERD 설계 및 문서화
+- [O] AWS 아키텍처 구성도 작성
+- [O] 포인트 적립 API 구현
+- [O] 포인트 적립 취소 API 구현
+- [O] 포인트 사용 API 구현
+- [O] 포인트 사용 취소 API 구현
+- [O] 통합 테스트 작성 (9개 케이스)
+- [O] Redis 캐싱 구현
+- [O] Docker Compose 환경 구성
+
+### 🔄 향후 계획
+- [ ] 동시성 제어 (Optimistic/Pessimistic Lock)
+- [ ] 만료 포인트 배치 처리
+- [ ] API 문서화 (Swagger/SpringDoc)
+- [ ] 성능 테스트
+- [ ] 모니터링 및 로깅 강화
 
 ## 🧪 테스트 실행
 
@@ -161,8 +173,65 @@ SPRING_PROFILES_ACTIVE=prod
 # 모든 테스트 실행
 ./gradlew test
 
-# 특정 테스트 클래스 실행
-./gradlew test --tests "com.musinsa.giftpoint.service.PointServiceTest"
+# 포인트 서비스 테스트 실행
+./gradlew test --tests PointServiceTest
+
+# 특정 테스트 케이스 실행
+./gradlew test --tests PointServiceTest.usePoint_ManualFirst
+```
+
+### 테스트 커버리지
+- ✅ 포인트 적립 성공
+- ✅ 포인트 적립 취소 성공/실패
+- ✅ 포인트 사용 (MANUAL 우선순위, 만료일 순서)
+- ✅ 포인트 사용 취소 (역순 복구, 만료된 포인트 신규 적립)
+- ✅ 예외 상황 처리 (잔액 부족, 금액 초과 등)
+
+## 📖 API 사용 예시
+
+### 1. 포인트 적립
+```bash
+curl -X POST http://localhost:8080/api/points/earn \
+  -H "Content-Type: application/json" \
+  -d '{
+    "memberNumber": 1,
+    "amount": 5000,
+    "pointType": "NORMAL",
+    "expiredAt": "2025-12-31T23:59:59",
+    "orderId": "ORDER-001"
+  }'
+```
+
+### 2. 포인트 적립 취소
+```bash
+curl -X POST http://localhost:8080/api/points/earn/cancel \
+  -H "Content-Type: application/json" \
+  -d '{
+    "memberNumber": 1,
+    "pointNo": 1
+  }'
+```
+
+### 3. 포인트 사용
+```bash
+curl -X POST http://localhost:8080/api/points/use \
+  -H "Content-Type: application/json" \
+  -d '{
+    "memberNumber": 1,
+    "orderId": "ORDER-002",
+    "amount": 3000
+  }'
+```
+
+### 4. 포인트 사용 취소
+```bash
+curl -X POST http://localhost:8080/api/points/use/cancel \
+  -H "Content-Type: application/json" \
+  -d '{
+    "memberNumber": 1,
+    "orderId": "ORDER-002",
+    "amount": 1000
+  }'
 ```
 
 ## 📄 라이선스
