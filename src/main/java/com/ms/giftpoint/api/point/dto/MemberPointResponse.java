@@ -19,10 +19,14 @@ public class MemberPointResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
-    public static MemberPointResponse from(MemberPoint memberPoint) {
+    /**
+     * MemberPoint 엔티티로부터 응답 생성 (잔액 포함)
+     * - pointBalance는 별도로 전달받음 (Redis 또는 DB에서 계산된 값)
+     */
+    public static MemberPointResponse from(MemberPoint memberPoint, Long pointBalance) {
         return MemberPointResponse.builder()
                 .memberNumber(memberPoint.getMemberNumber())
-                .pointBalance(memberPoint.getPointBalance())
+                .pointBalance(pointBalance)
                 .pointMax(memberPoint.getMaxPointBalance())
                 .createdAt(memberPoint.getCreatedAt())
                 .updatedAt(memberPoint.getUpdatedAt())
