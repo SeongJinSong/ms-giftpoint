@@ -7,12 +7,14 @@
 
 ## 🛠️ 기술 스택
 
-- **Java 21**
-- **Spring Boot 3.2.0**
+- **Java 21** (Virtual Threads, Pattern Matching)
+- **Spring Boot 3.2.0** (Problem Details, Observability)
 - **Spring Data JPA**
 - **H2 Database** (TCP 모드)
 - **Redis** (캐싱)
 - **Kafka** (비동기 처리)
+- **Micrometer** (메트릭 수집)
+- **Spring AOP** (관점 지향 프로그래밍)
 - **Gradle 8.x**
 - **Lombok**
 
@@ -85,9 +87,12 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 
 ## 📚 API 엔드포인트
 
-### Spring Boot Actuator
+### Spring Boot Actuator (모니터링)
 - `GET /actuator/health` - 애플리케이션 상태 확인
-- `GET /actuator` - 사용 가능한 엔드포인트 목록
+- `GET /actuator/info` - 애플리케이션 정보
+- `GET /actuator/metrics` - 메트릭 목록
+- `GET /actuator/prometheus` - Prometheus 메트릭 (Prometheus 형식)
+- `GET /actuator/httptrace` - HTTP 요청 추적
 
 ### 포인트 관리 API (구현 완료)
 - `POST /api/points/earn` - 포인트 적립
@@ -159,6 +164,11 @@ SPRING_PROFILES_ACTIVE=prod
 - [O] 통합 테스트 작성 (9개 케이스)
 - [O] Redis 캐싱 구현
 - [O] Docker Compose 환경 구성
+- [O] **Problem Details (RFC 7807)** - 표준화된 에러 응답
+- [O] **Observability (Micrometer)** - 메트릭 수집 및 모니터링
+- [O] **AOP 기반 메트릭 수집** - 자동화된 성능 모니터링
+- [O] **Virtual Threads** - Java 21 경량 스레드 지원
+- [O] **Tracing** - 분산 추적 (Zipkin 연동 가능)
 
 ### 🔄 향후 계획
 - [ ] 동시성 제어 (Optimistic/Pessimistic Lock)
@@ -202,6 +212,20 @@ curl -X POST http://localhost:8080/api/points/earn \
   }'
 ```
 
+**응답 예시:**
+```json
+{
+  "pointNo": 1,
+  "memberNumber": 1,
+  "amount": 5000,
+  "pointType": "NORMAL",
+  "expiredAt": "2025-12-31T23:59:59",
+  "orderId": "ORDER-001",
+  "totalBalance": 5000,
+  "createdAt": "2025-10-03T11:54:04.679945"
+}
+```
+
 ### 2. 포인트 적립 취소
 ```bash
 curl -X POST http://localhost:8080/api/points/earn/cancel \
@@ -233,6 +257,65 @@ curl -X POST http://localhost:8080/api/points/use/cancel \
     "amount": 1000
   }'
 ```
+
+## 🔍 모니터링 및 관찰 가능성
+
+### Prometheus 메트릭 확인
+```bash
+# 메트릭 조회
+curl http://localhost:8080/actuator/prometheus | grep "point_operation"
+
+# 결과 예시:
+# point_operation_total{operation="earn",status="success",} 1.0
+# point_operation_duration_seconds_count{operation="earn",} 1.0
+```
+
+### Problem Details 에러 응답
+```bash
+# 잘못된 요청 시 RFC 7807 형식 응답
+curl -X POST http://localhost:8080/api/points/earn \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/problem+json" \
+  -d '{"memberNumber": 1, "amount": -1000, "pointType": "NORMAL", "expiredAt": "2025-12-31T23:59:59", "orderId": "ORDER-ERROR"}'
+
+# 응답 예시:
+{
+  "type": "https://api.ms.com/problems/validation",
+  "title": "Validation Error",
+  "status": 400,
+  "detail": "입력값 검증에 실패했습니다",
+  "instance": "/api/points/earn",
+  "timestamp": "2025-10-03T02:32:47.098792Z",
+  "path": "/api/points/earn",
+  "errorCode": "VALIDATION_ERROR",
+  "fieldErrors": {
+    "amount": "적립 금액은 1원 이상이어야 합니다"
+  }
+}
+```
+
+## 🏗️ 아키텍처 특징
+
+### Spring Boot 3 기능 활용
+- **Problem Details (RFC 7807)**: 표준화된 에러 응답 형식
+- **Observability**: Micrometer 기반 메트릭 수집
+- **Virtual Threads**: Java 21 경량 스레드로 성능 향상
+- **AOP**: 관점 지향 프로그래밍으로 메트릭 자동 수집
+
+### AOP 기반 메트릭 수집
+```java
+@PointMetrics(operation = "earn", description = "포인트 적립 작업")
+public EarnPointResponse earnPoint(EarnPointRequest request) {
+    // 비즈니스 로직만 집중
+    // 메트릭 수집은 AOP가 자동 처리
+}
+```
+
+### 메트릭 종류
+- **카운터**: 작업 성공/실패 횟수
+- **타이머**: 작업 실행 시간
+- **게이지**: 현재 상태 값 (포인트 잔액 등)
+- **분포**: 값의 분포 (히스토그램)
 
 ## 📄 라이선스
 
