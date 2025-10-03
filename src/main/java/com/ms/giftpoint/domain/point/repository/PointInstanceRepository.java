@@ -44,4 +44,22 @@ public interface PointInstanceRepository extends JpaRepository<PointInstance, Lo
     @Query("SELECT COALESCE(SUM(p.pointBalance), 0) FROM PointInstance p WHERE p.expiredAt < :expiredAt AND p.pointBalance > :minBalance")
     Long sumPointBalanceByExpiredAtBeforeAndPointBalanceGreaterThan(@Param("expiredAt") LocalDateTime expiredAt, 
                                                                    @Param("minBalance") Long minBalance);
+    
+    /**
+     * 특정 회원의 포인트 인스턴스 잔액 합계 (데이터 정합성 체크용)
+     */
+    @Query("SELECT COALESCE(SUM(p.pointBalance), 0) FROM PointInstance p WHERE p.memberNumber = :memberNumber")
+    Long sumPointBalanceByMemberNumber(@Param("memberNumber") Long memberNumber);
+    
+    /**
+     * point_balance > point_init_balance인 건수 (정합성 체크용)
+     */
+    @Query("SELECT COUNT(p) FROM PointInstance p WHERE p.pointBalance > p.initialAmount")
+    Long countInvalidBalance();
+    
+    /**
+     * 만료되었으나 잔액이 있는 건수 (정합성 체크용)
+     */
+    @Query("SELECT COUNT(p) FROM PointInstance p WHERE p.expiredAt < :now AND p.pointBalance > 0")
+    Long countExpiredWithBalance(@Param("now") LocalDateTime now);
 }

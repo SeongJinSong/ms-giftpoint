@@ -36,7 +36,7 @@ public class PointBatchService {
      * 데이터 정합성 체크 배치 (1시간마다 실행)
      * - member_point.point_balance = SUM(point_instance.point_balance)
      * - member_point.point_balance = SUM(point_tx_history.amount WHERE tx_type IN ('EARN', 'EARN_CANCEL', 'USE', 'USE_CANCEL', 'EXCEED_LIMIT'))
-     * 
+     *
      * 실무에서는 이 배치가 여러 서버에서 중복 실행되지 않도록 분산 락(예: ShedLock)을 사용해야 함
      */
     @Scheduled(cron = "0 0 * * * *") // 매 시 정각 실행
@@ -46,18 +46,15 @@ public class PointBatchService {
         
         List<String> errors = new ArrayList<>();
         
-        // 모든 회원의 포인트 잔액 체크
+        // 모든 회원의 포인트 잔액 체크 (DB에서 직접 집계하여 성능 최적화)
         List<MemberPoint> allMembers = memberPointRepository.findAll();
         
         for (MemberPoint member : allMembers) {
             Long memberNumber = member.getMemberNumber();
             Long memberPointBalance = member.getPointBalance();
             
-            // 1. point_instance 합계와 비교
-            Long instanceSum = pointInstanceRepository.findAll().stream()
-                    .filter(pi -> pi.getMemberNumber().equals(memberNumber))
-                    .mapToLong(PointInstance::getPointBalance)
-                    .sum();
+            // 1. point_instance 합계와 비교 (DB 단에서 집계)
+            Long instanceSum = pointInstanceRepository.sumPointBalanceByMemberNumber(memberNumber);
             
             if (!memberPointBalance.equals(instanceSum)) {
                 String errorMsg = String.format(
@@ -68,16 +65,8 @@ public class PointBatchService {
                 errors.add(errorMsg);
             }
             
-            // 2. point_tx_history 합계와 비교
-            Long txHistorySum = pointTxHistoryRepository.findAll().stream()
-                    .filter(tx -> tx.getMemberNumber().equals(memberNumber))
-                    .filter(tx -> tx.getTxType() == TxType.EARN || 
-                                  tx.getTxType() == TxType.EARN_CANCEL || 
-                                  tx.getTxType() == TxType.USE || 
-                                  tx.getTxType() == TxType.USE_CANCEL ||
-                                  tx.getTxType() == TxType.EXCEED_LIMIT)
-                    .mapToLong(PointTxHistory::getAmount)
-                    .sum();
+            // 2. point_tx_history 합계와 비교 (DB 단에서 집계)
+            Long txHistorySum = pointTxHistoryRepository.sumAmountByMemberNumber(memberNumber);
             
             if (!memberPointBalance.equals(txHistorySum)) {
                 String errorMsg = String.format(
@@ -101,41 +90,38 @@ public class PointBatchService {
     /**
      * point_instance 비즈니스 규칙 체크 배치
      * - point_instance.point_balance <= point_instance.point_init_balance
+     * 
+     * 참고: 실무에서는 PointInstance가 많을 경우 페이징 처리하거나 
+     * DB 단에서 직접 위반 건수를 체크하는 것이 더 효율적
      */
     @Scheduled(cron = "0 30 * * * *") // 매 시 30분 실행
     @Transactional(readOnly = true)
     public void checkPointInstanceIntegrity() {
         log.info("=== PointInstance 정합성 체크 배치 시작 ===");
         
-        List<String> errors = new ArrayList<>();
-        List<PointInstance> allInstances = pointInstanceRepository.findAll();
+        // 실무에서는 아래와 같이 DB에서 직접 COUNT 하는 것이 더 효율적:
+        // @Query("SELECT COUNT(p) FROM PointInstance p WHERE p.pointBalance > p.initialAmount")
+        // Long countInvalidBalance();
+        // @Query("SELECT COUNT(p) FROM PointInstance p WHERE p.expiredAt < :now AND p.pointBalance > 0")
+        // Long countExpiredWithBalance(@Param("now") LocalDateTime now);
         
-        for (PointInstance instance : allInstances) {
-            // point_balance가 point_init_balance를 초과하는지 체크
-            if (instance.getPointBalance() > instance.getInitialAmount()) {
-                String errorMsg = String.format(
-                    "[PointInstance 규칙 위반] point_no=%d, point_balance=%d > point_init_balance=%d",
-                    instance.getPointNo(), instance.getPointBalance(), instance.getInitialAmount()
-                );
-                log.error(errorMsg);
-                errors.add(errorMsg);
-            }
-            
-            // 만료된 포인트의 잔액이 0이 아닌지 체크
-            if (instance.getExpiredAt().isBefore(LocalDateTime.now()) && instance.getPointBalance() > 0) {
-                String errorMsg = String.format(
-                    "[PointInstance 규칙 위반] point_no=%d, 만료되었으나 잔액 존재: balance=%d, expired_at=%s",
-                    instance.getPointNo(), instance.getPointBalance(), instance.getExpiredAt()
-                );
-                log.error(errorMsg);
-                errors.add(errorMsg);
-            }
-        }
+        long totalCount = pointInstanceRepository.count();
         
-        if (errors.isEmpty()) {
-            log.info("=== PointInstance 정합성 체크 완료: 정상 (인스턴스 수: {}) ===", allInstances.size());
+        // 위반 건수만 빠르게 체크
+        Long invalidBalanceCount = pointInstanceRepository.countInvalidBalance();
+        Long expiredWithBalanceCount = pointInstanceRepository.countExpiredWithBalance(LocalDateTime.now());
+        
+        if (invalidBalanceCount > 0 || expiredWithBalanceCount > 0) {
+            log.error("=== PointInstance 정합성 체크 완료: 오류 발견 ===");
+            if (invalidBalanceCount > 0) {
+                log.error("[PointInstance 규칙 위반] point_balance > point_init_balance 건수: {}", invalidBalanceCount);
+            }
+            if (expiredWithBalanceCount > 0) {
+                log.error("[PointInstance 규칙 위반] 만료되었으나 잔액 존재 건수: {}", expiredWithBalanceCount);
+            }
+            // 실무에서는 여기서 Slack 알림
         } else {
-            log.error("=== PointInstance 정합성 체크 완료: 오류 발견 {} 건 ===", errors.size());
+            log.info("=== PointInstance 정합성 체크 완료: 정상 (인스턴스 수: {}) ===", totalCount);
         }
     }
 }
