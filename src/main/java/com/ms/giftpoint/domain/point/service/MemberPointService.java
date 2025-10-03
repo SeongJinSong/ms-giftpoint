@@ -39,20 +39,20 @@ public class MemberPointService {
     }
 
     /**
-     * 특정 회원 포인트 조회
+     * 특정 회원 포인트 조회 (캐싱 없음 - 실시간 잔액 조회)
      */
-    @Cacheable(value = "memberPoint", key = "#memberNumber")
-    public Optional<MemberPointResponse> getMemberPoint(Long memberNumber) {
+    public MemberPointResponse getMemberPoint(Long memberNumber) {
         log.info("회원 포인트 조회: {}", memberNumber);
         return memberPointRepository.findById(memberNumber)
-                .map(MemberPointResponse::from);
+                .map(MemberPointResponse::from)
+                .orElseThrow(() -> new IllegalArgumentException("회원 포인트 정보를 찾을 수 없습니다: " + memberNumber));
     }
 
     /**
      * 회원 포인트 한도 변경
      */
     @Transactional
-    @CacheEvict(value = {"memberPoint", "memberPointBalance", "memberPointMax"}, key = "#request.memberNumber")
+    @CacheEvict(value = "memberPointMax", key = "#request.memberNumber")
     public MemberPointResponse updateMemberPointLimit(MemberPointUpdateRequest request) {
         log.info("회원 포인트 한도 변경: 회원번호={}, 최대한도={}", 
                 request.getMemberNumber(), request.getPointMax());
@@ -78,9 +78,8 @@ public class MemberPointService {
     }
 
     /**
-     * 회원 포인트 잔액 조회 (간단한 정보만)
+     * 회원 포인트 잔액 조회 (캐싱 없음 - 실시간 잔액 조회)
      */
-    @Cacheable(value = "memberPointBalance", key = "#memberNumber")
     public Optional<Long> getMemberPointBalance(Long memberNumber) {
         log.info("회원 포인트 잔액 조회: {}", memberNumber);
         return memberPointRepository.findById(memberNumber)
@@ -88,12 +87,13 @@ public class MemberPointService {
     }
 
     /**
-     * 회원 포인트 한도 조회
+     * 회원 포인트 한도 조회 (캐싱 적용 - 자주 변경되지 않음)
      */
     @Cacheable(value = "memberPointMax", key = "#memberNumber")
-    public Optional<Long> getMemberPointMax(Long memberNumber) {
+    public Long getMemberPointMax(Long memberNumber) {
         log.info("회원 포인트 한도 조회: {}", memberNumber);
         return memberPointRepository.findById(memberNumber)
-                .map(MemberPoint::getMaxPointBalance);
+                .map(MemberPoint::getMaxPointBalance)
+                .orElseThrow(() -> new IllegalArgumentException("회원을 찾을 수 없습니다: " + memberNumber));
     }
 }

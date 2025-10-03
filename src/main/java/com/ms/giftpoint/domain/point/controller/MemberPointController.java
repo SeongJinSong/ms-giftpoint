@@ -9,7 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -44,13 +46,12 @@ public class MemberPointController {
     public ResponseEntity<MemberPointResponse> getMemberPoint(@PathVariable Long memberNumber) {
         log.info("회원 포인트 조회 API 호출: {}", memberNumber);
         
-        Optional<MemberPointResponse> point = memberPointService.getMemberPoint(memberNumber);
-        
-        if (point.isEmpty()) {
+        try {
+            MemberPointResponse point = memberPointService.getMemberPoint(memberNumber);
+            return ResponseEntity.ok(point);
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
         }
-        
-        return ResponseEntity.ok(point.get());
     }
 
     /**
@@ -84,12 +85,9 @@ public class MemberPointController {
         log.info("회원 포인트 잔액 조회 API 호출: {}", memberNumber);
         
         Optional<Long> balance = memberPointService.getMemberPointBalance(memberNumber);
-        
-        if (balance.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-        
-        return ResponseEntity.ok(balance.get());
+
+        return balance.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+
     }
 
     /**
@@ -99,12 +97,11 @@ public class MemberPointController {
     public ResponseEntity<Long> getMemberPointMax(@PathVariable Long memberNumber) {
         log.info("회원 포인트 한도 조회 API 호출: {}", memberNumber);
         
-        Optional<Long> pointMax = memberPointService.getMemberPointMax(memberNumber);
-        
-        if (pointMax.isEmpty()) {
+        try {
+            Long pointMax = memberPointService.getMemberPointMax(memberNumber);
+            return ResponseEntity.ok(pointMax);
+        } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
         }
-        
-        return ResponseEntity.ok(pointMax.get());
     }
 }

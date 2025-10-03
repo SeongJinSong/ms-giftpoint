@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 @Getter
 @Builder
 public class MemberPointResponse {
+    
     private Long memberNumber;
     private Long pointBalance;
     private Long pointMax;
