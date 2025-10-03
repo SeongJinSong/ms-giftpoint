@@ -74,6 +74,15 @@ java {
     }
 }
 
+// 컴파일 옵션 - 파라미터 이름 보존
+compileJava {
+    options.compilerArgs += ['-parameters']
+}
+
+compileTestJava {
+    options.compilerArgs += ['-parameters']
+}
+
 // 테스트 설정
 test {
     useJUnitPlatform()

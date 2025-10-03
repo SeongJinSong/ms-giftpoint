@@ -18,6 +18,7 @@ import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
 import com.ms.giftpoint.domain.point.repository.PointTxHistoryRepository;
 import com.ms.giftpoint.domain.point.annotation.PointMetrics;
+import com.ms.giftpoint.global.lock.DistributedLock;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.NonNull;
@@ -45,8 +46,13 @@ public class PointService {
     private final MemberPointService memberPointService;
 
     /**
-     * 포인트 적립
+     * 포인트 적립 (AOP 분산 락 적용)
      */
+    @DistributedLock(
+        lockTimeoutSeconds = 10,
+        waitTimeoutSeconds = 5,
+        failureMessage = "포인트 적립 처리 중입니다. 잠시 후 다시 시도해주세요."
+    )
     @PointMetrics(operation = "earn", description = "포인트 적립 작업")
     public EarnPointResponse earnPoint(@NonNull EarnPointRequest request) {
         log.info("포인트 적립 요청: 회원번호={}, 금액={}, 타입={}", 
@@ -192,9 +198,14 @@ public class PointService {
     }
 
     /**
-     * 포인트 적립 취소
+     * 포인트 적립 취소 (AOP 분산 락 적용)
      * - 사용된 금액이 있으면 취소 불가
      */
+    @DistributedLock(
+        lockTimeoutSeconds = 10,
+        waitTimeoutSeconds = 5,
+        failureMessage = "포인트 적립 취소 처리 중입니다. 잠시 후 다시 시도해주세요."
+    )
     @PointMetrics(operation = "earn_cancel", description = "포인트 적립 취소 작업")
     public EarnCancelResponse earnCancel(@NonNull PointEarnCancel command) {
         log.info("포인트 적립 취소 요청: 회원번호={}, 포인트번호={}", 
@@ -261,9 +272,16 @@ public class PointService {
     }
 
     /**
-     * 포인트 사용
+     * 포인트 사용 (AOP 분산 락 적용)
+     * - 회원별 동시 사용 방지
+     * - 낙관적 락으로 PointInstance 동시 수정 방지
      * - 우선순위: MANUAL > NORMAL, 만료일 짧은 순서
      */
+    @DistributedLock(
+        lockTimeoutSeconds = 15,
+        waitTimeoutSeconds = 8,
+        failureMessage = "포인트 사용 처리 중입니다. 잠시 후 다시 시도해주세요."
+    )
     @PointMetrics(operation = "use", description = "포인트 사용 작업")
     public UsePointResponse usePoint(@NonNull PointUse command) {
         log.info("포인트 사용 요청: 회원번호={}, 주문번호={}, 금액={}",
@@ -303,7 +321,7 @@ public class PointService {
             // 현재 포인트에서 차감할 금액 계산
             Long deductAmount = Math.min(remainingAmount, pointInstance.getPointBalance());
 
-            // 포인트 잔액 차감
+            // 포인트 잔액 차감 (분산 락으로 동시성 보장됨)
             pointInstance.setPointBalance(pointInstance.getPointBalance() - deductAmount);
             pointInstanceRepository.save(pointInstance);
 
@@ -348,10 +366,15 @@ public class PointService {
     }
 
     /**
-     * 포인트 사용 취소
+     * 포인트 사용 취소 (AOP 분산 락 적용)
      * - 전체 또는 일부 취소 가능
      * - 만료된 포인트는 신규 적립 처리
      */
+    @DistributedLock(
+        lockTimeoutSeconds = 15,
+        waitTimeoutSeconds = 8,
+        failureMessage = "포인트 사용 취소 처리 중입니다. 잠시 후 다시 시도해주세요."
+    )
     @PointMetrics(operation = "use_cancel", description = "포인트 사용 취소 작업")
     public UseCancelResponse useCancel(@NonNull PointUseCancel command) {
         log.info("포인트 사용 취소 요청: 회원번호={}, 주문번호={}, 금액={}",
@@ -454,7 +477,7 @@ public class PointService {
         }
 
         // 5. Redis Write-Through: 잔액 증가 후 한도 초과 시 사후 트리밍
-        Long currentBalance = memberPointService.getMemberPointBalance(command.getMemberNumber().getValue());
+        long currentBalance = memberPointService.getMemberPointBalance(command.getMemberNumber().getValue());
         long tentativeBalance = currentBalance + command.getAmount().getValue();
 
         long trimmedAmount = 0L;
