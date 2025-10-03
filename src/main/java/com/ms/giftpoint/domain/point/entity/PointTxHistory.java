@@ -50,7 +50,7 @@ public class PointTxHistory extends BaseTimeEntity {
     @Comment("사용 순서")
     private Integer txOrder;
 
-    @Column(name = "point_no")
+    @Column(name = "point_no", nullable = false)
     @Comment("포인트 인스턴스 번호")
     private Long pointNo; // 관련 인스턴스 키
 

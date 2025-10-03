@@ -136,6 +136,7 @@ public class PointService {
         long remaining = exceedAmount;
         List<PointInstance> points = pointInstanceRepository.findAvailablePointsForUse(memberNumber, LocalDateTime.now());
         int trimmedCount = 0;
+        int order = 1; // 사용 순서와 동일 기준으로 트리밍 순서 부여
 
         for (PointInstance pi : points) {
             if (remaining <= 0) break;
@@ -149,7 +150,7 @@ public class PointService {
                     .memberNumber(memberNumber)
                     .orderId(null)
                     .txType(TxType.EXCEED_LIMIT)
-                    .txOrder(null)
+                    .txOrder(order++)
                     .pointNo(pi.getPointNo())
                     .amount(-deduct)
                     .build();
