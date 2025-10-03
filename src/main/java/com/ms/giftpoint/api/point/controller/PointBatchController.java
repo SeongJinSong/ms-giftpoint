@@ -65,5 +65,31 @@ public class PointBatchController {
             ));
         }
     }
+
+    /**
+     * 만료된 포인트 정리 배치 수동 실행
+     * - 이미 사용 불가능한 만료 포인트를 정리
+     * - point_instance.point_balance를 0으로 설정
+     * - member_point.point_balance 차감
+     * - point_tx_history에 EXPIRED 기록
+     */
+    @PostMapping("/cleanup-expired")
+    public ResponseEntity<Map<String, String>> cleanupExpiredPoints() {
+        log.info("만료된 포인트 정리 배치 수동 실행 요청");
+        
+        try {
+            pointBatchService.runCleanupExpiredPointsManually();
+            return ResponseEntity.ok(Map.of(
+                "status", "success",
+                "message", "만료된 포인트 정리가 완료되었습니다. 로그를 확인하세요."
+            ));
+        } catch (Exception e) {
+            log.error("만료된 포인트 정리 실패", e);
+            return ResponseEntity.internalServerError().body(Map.of(
+                "status", "error",
+                "message", "만료된 포인트 정리 실패: " + e.getMessage()
+            ));
+        }
+    }
 }
 

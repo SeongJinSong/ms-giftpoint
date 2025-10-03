@@ -124,4 +124,87 @@ public class PointBatchService {
             log.info("=== PointInstance 정합성 체크 완료: 정상 (인스턴스 수: {}) ===", totalCount);
         }
     }
+
+    /**
+     * 만료된 포인트 정리 배치 (매일 새벽 2시 실행)
+     * - point_instance.point_balance를 0으로 업데이트 (디스크 공간 절약)
+     * - point_tx_history에 EXPIRED 기록 (감사 로그)
+     * - member_point.point_balance 차감
+     * 
+     * 참고: 실제 만료 처리는 조회/사용 시점에 실시간으로 처리됨 (expiredAt > now)
+     *       이 배치는 단순히 이미 사용 불가능한 포인트를 정리하는 역할
+     *       따라서 동시성 문제가 발생하지 않음 (조회 쿼리에서 이미 제외된 포인트만 처리)
+     */
+    @Scheduled(cron = "0 0 2 * * *") // 매일 새벽 2시 실행
+    @Transactional
+    public void cleanupExpiredPoints() {
+        log.info("=== 만료된 포인트 정리 배치 시작 ===");
+        
+        LocalDateTime now = LocalDateTime.now();
+        
+        // 만료되었으나 아직 정리되지 않은 포인트 조회
+        List<PointInstance> expiredPoints = pointInstanceRepository
+            .findByExpiredAtBeforeAndPointBalanceGreaterThan(now, 0L);
+        
+        if (expiredPoints.isEmpty()) {
+            log.info("정리할 만료 포인트 없음");
+            return;
+        }
+        
+        int cleanedCount = 0;
+        long totalAmount = 0L;
+        
+        for (PointInstance instance : expiredPoints) {
+            Long expiredAmount = instance.getPointBalance();
+            
+            // 1. point_instance 잔액을 0으로 (디스크 공간 절약)
+            instance.setPointBalance(0L);
+            pointInstanceRepository.save(instance);
+            
+            // 2. member_point 잔액 차감
+            MemberPoint memberPoint = memberPointRepository.findById(instance.getMemberNumber())
+                .orElseThrow(() -> new IllegalArgumentException("회원을 찾을 수 없습니다: " + instance.getMemberNumber()));
+            memberPoint.setPointBalance(memberPoint.getPointBalance() - expiredAmount);
+            memberPointRepository.save(memberPoint);
+            
+            // 3. 거래 이력 기록 (감사 로그)
+            PointTxHistory txHistory = PointTxHistory.builder()
+                .memberNumber(instance.getMemberNumber())
+                .orderId(instance.getOrderId())
+                .txType(TxType.EXPIRED)
+                .pointNo(instance.getPointNo())
+                .amount(-expiredAmount) // 만료는 음수로 기록
+                .build();
+            pointTxHistoryRepository.save(txHistory);
+            
+            cleanedCount++;
+            totalAmount += expiredAmount;
+            
+            log.debug("만료 포인트 정리: 포인트번호={}, 회원번호={}, 만료금액={}", 
+                    instance.getPointNo(), instance.getMemberNumber(), expiredAmount);
+        }
+        
+        log.info("=== 만료된 포인트 정리 완료: {} 건, 총 {} 원 ===", cleanedCount, totalAmount);
+    }
+
+    /**
+     * 수동 데이터 정합성 체크 실행
+     */
+    public void runCheckDataIntegrityManually() {
+        checkDataIntegrity();
+    }
+
+    /**
+     * 수동 PointInstance 정합성 체크 실행
+     */
+    public void runCheckPointInstanceIntegrityManually() {
+        checkPointInstanceIntegrity();
+    }
+
+    /**
+     * 수동 만료 포인트 정리 실행
+     */
+    public void runCleanupExpiredPointsManually() {
+        cleanupExpiredPoints();
+    }
 }

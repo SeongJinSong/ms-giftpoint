@@ -5,7 +5,9 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /**
- * 회원별 포인트 잔액 집계 테이블
+ * 회원별 포인트 설정 엔티티
+ * - 회원별 최대 보유 가능 금액만 관리
+ * - 실제 잔액은 point_instance에서 실시간 계산하고 Redis에 캐싱
  */
 @Getter
 @Setter
@@ -24,11 +26,6 @@ public class MemberPoint extends BaseTimeEntity {
     // 개인별 최대 보유 금액
     @Column(name = "point_max", nullable = false)
     private Long maxPointBalance;
-
-    // 총 보유 포인트 잔액
-    @Column(name = "point_balance", nullable = false)
-    private Long pointBalance;
-
-    public void increaseBalance(long amount) { this.pointBalance += amount; }
-    public void decreaseBalance(long amount) { this.pointBalance -= amount; }
+    
+    // pointBalance 제거: Redis에서 캐싱하고, 없으면 point_instance에서 실시간 계산
 }

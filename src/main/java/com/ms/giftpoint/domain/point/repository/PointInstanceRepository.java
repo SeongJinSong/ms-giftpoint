@@ -52,6 +52,17 @@ public interface PointInstanceRepository extends JpaRepository<PointInstance, Lo
     Long sumPointBalanceByMemberNumber(@Param("memberNumber") Long memberNumber);
     
     /**
+     * 특정 회원의 사용 가능한 포인트 잔액 합계 (만료되지 않은 것만)
+     * - Redis 캐시 미스 시 실시간 계산용
+     */
+    @Query("SELECT COALESCE(SUM(p.pointBalance), 0) FROM PointInstance p " +
+           "WHERE p.memberNumber = :memberNumber " +
+           "AND p.pointBalance > 0 " +
+           "AND p.expiredAt > :now")
+    Long sumAvailablePointBalanceByMemberNumber(@Param("memberNumber") Long memberNumber, 
+                                                 @Param("now") LocalDateTime now);
+    
+    /**
      * point_balance > point_init_balance인 건수 (정합성 체크용)
      */
     @Query("SELECT COUNT(p) FROM PointInstance p WHERE p.pointBalance > p.initialAmount")

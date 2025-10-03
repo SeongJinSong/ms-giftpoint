@@ -66,4 +66,45 @@ public class RedisService {
     public void evictAllMemberPointCache() {
         log.info("모든 회원 포인트 캐시 무효화");
     }
+
+    // ==================== 포인트 잔액 캐싱 (Redis 직접 사용) ====================
+
+    private static final String BALANCE_KEY_PREFIX = "member:balance:";
+
+    /**
+     * 회원 포인트 잔액 조회 (Redis)
+     * @return 캐시된 잔액, 없으면 null
+     */
+    public Long getMemberBalance(Long memberNumber) {
+        String key = BALANCE_KEY_PREFIX + memberNumber;
+        String cached = (String) redisTemplate.opsForValue().get(key);
+        
+        if (cached != null) {
+            log.debug("Redis에서 잔액 조회: memberNumber={}, balance={}", memberNumber, cached);
+            return Long.parseLong(cached);
+        }
+        
+        log.debug("Redis 캐시 미스: memberNumber={}", memberNumber);
+        return null;
+    }
+
+    /**
+     * 회원 포인트 잔액 업데이트 (Redis) - Write-Through
+     * @param memberNumber 회원번호
+     * @param balance 새로운 잔액
+     */
+    public void setMemberBalance(Long memberNumber, Long balance) {
+        String key = BALANCE_KEY_PREFIX + memberNumber;
+        redisTemplate.opsForValue().set(key, balance.toString());
+        log.info("Redis에 잔액 저장: memberNumber={}, balance={}", memberNumber, balance);
+    }
+
+    /**
+     * 회원 포인트 잔액 캐시 삭제
+     */
+    public void deleteMemberBalance(Long memberNumber) {
+        String key = BALANCE_KEY_PREFIX + memberNumber;
+        redisTemplate.delete(key);
+        log.info("Redis에서 잔액 삭제: memberNumber={}", memberNumber);
+    }
 }
