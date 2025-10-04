@@ -515,3 +515,9 @@ ORDER BY expired_at ASC;
 - `point_instance.expired_at`을 기준으로 만료 예정 포인트 알림
 - 배치 작업으로 만료 7일 전 알림 발송
 
+### 5. 파티셔닝 전략
+- **point_tx_history**: 월별 파티셔닝 (created_at 기준)
+- **point_instance**: 월별 파티셔닝 (expired_at 기준)
+- **성능 최적화**: 대용량 데이터 처리 시 쿼리 성능 향상
+- **관리 효율성**: 오래된 데이터 아카이빙 및 삭제 용이
+

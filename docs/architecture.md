@@ -460,7 +460,97 @@ spring:
 - **확장성**: 수평적 확장 가능
 - **성능**: 샤딩을 통한 성능 향상
 
-### 3. 분산락 vs 분산락 비교
+### 3. 만료일 기준 파티셔닝
+**대용량 포인트 데이터의 성능 최적화를 위한 파티셔닝 전략**
+
+#### 파티셔닝 우선순위
+
+**1순위: point_tx_history (최우선)**
+- **데이터 증가율**: 가장 빠름 (모든 거래 기록)
+- **데이터 크기**: 가장 큼 (상세한 거래 이력)
+- **쿼리 패턴**: 시간 범위 조회가 대부분
+- **보관 기간**: 7년 이상 (법적 요구사항)
+
+**2순위: point_instance**
+- **데이터 증가율**: 중간 (적립 시에만 생성)
+- **데이터 크기**: 중간 (인스턴스 정보)
+- **쿼리 패턴**: 만료일 기준 조회
+- **보관 기간**: 5년 (포인트 만료 후)
+
+#### 파티셔닝 전략
+
+**PostgreSQL 파티셔닝 예시:**
+```sql
+-- point_tx_history 월별 파티셔닝
+CREATE TABLE point_tx_history (
+    tx_no BIGSERIAL,
+    mem_no BIGINT NOT NULL,
+    point_no BIGINT,
+    tx_type VARCHAR(20) NOT NULL,
+    amount BIGINT NOT NULL,
+    order_id VARCHAR(50),
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (tx_no, created_at)
+) PARTITION BY RANGE (created_at);
+
+-- 월별 파티션 생성
+CREATE TABLE point_tx_history_2024_01 PARTITION OF point_tx_history
+FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+
+CREATE TABLE point_tx_history_2024_02 PARTITION OF point_tx_history
+FOR VALUES FROM ('2024-02-01') TO ('2024-03-01');
+
+-- point_instance 월별 파티셔닝
+CREATE TABLE point_instance (
+    point_no BIGSERIAL,
+    mem_no BIGINT NOT NULL,
+    point_type VARCHAR(20) NOT NULL,
+    point_init_balance BIGINT NOT NULL,
+    point_balance BIGINT NOT NULL,
+    order_id VARCHAR(50),
+    created_at TIMESTAMP NOT NULL,
+    expired_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (point_no, expired_at)
+) PARTITION BY RANGE (expired_at);
+
+-- 월별 파티션 생성 (만료일 기준)
+CREATE TABLE point_instance_2024_01 PARTITION OF point_instance
+FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+```
+
+**MySQL 파티셔닝 예시:**
+```sql
+-- MySQL 파티셔닝
+CREATE TABLE point_tx_history (
+    tx_no BIGINT AUTO_INCREMENT,
+    mem_no BIGINT NOT NULL,
+    point_no BIGINT,
+    tx_type VARCHAR(20) NOT NULL,
+    amount BIGINT NOT NULL,
+    order_id VARCHAR(50),
+    created_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (tx_no, created_at)
+) PARTITION BY RANGE (YEAR(created_at) * 100 + MONTH(created_at)) (
+    PARTITION p202401 VALUES LESS THAN (202402),
+    PARTITION p202402 VALUES LESS THAN (202403),
+    PARTITION p202403 VALUES LESS THAN (202404)
+);
+```
+
+#### 파티셔닝 장점
+- **쿼리 성능**: 파티션 프루닝으로 스캔 범위 최소화
+- **관리 효율성**: 오래된 파티션 아카이빙/삭제
+- **백업 최적화**: 활성 파티션만 백업
+- **인덱스 효율성**: 파티션별 인덱스 관리
+- **병렬 처리**: 파티션별 병렬 쿼리 실행
+
+#### 적용 시점
+- **point_tx_history**: 연간 1억 건 이상
+- **point_instance**: 연간 5000만 건 이상
+- **쿼리 성능 저하** 감지 시
+- **디스크 공간 부족** 시
+
+### 4. 분산락 vs 분산락 비교
 
 | 구분 | 현재 (Redis 분산 락) | 향후 (RedLock 분산락) |
 |------|-------------------|---------------------|
