@@ -15,9 +15,9 @@
 - **Secrets Manager**: 민감 정보 관리
 
 ### 애플리케이션 계층
-- **CloudFront**: CDN 및 글로벌 배포
 - **ALB**: 로드 밸런싱 및 SSL 종료
-- **ECS/EKS**: 컨테이너 기반 API 서버
+- **ECS Fargate**: 서버리스 컨테이너 기반 API 서버
+- **Spring Batch**: ECS Fargate에서 실행되는 배치 작업
 - **Auto Scaling**: 트래픽 기반 자동 확장
 
 ### 데이터 계층
@@ -34,15 +34,11 @@
 
 ```
 ┌─────────────────┐    ┌──────────────────────────────────────────────┐
-│     Client      │ -> │        CloudFront (CDN)                      │
+│     Client      │ -> │              ALB (Load Balancer)             │
 └─────────────────┘    └──────────────────┬───────────────────────────┘
                                           │
                        ┌──────────────────▼───────────────────────────┐
-                       │              ALB (Load Balancer)             │
-                       └──────────────────┬───────────────────────────┘
-                                          │
-                       ┌──────────────────▼───────────────────────────┐
-                       │         ECS/EKS (API Servers)               │
+                       │         ECS Fargate (API + Batch)           │
                        │      - Spring Boot 3 + Java 21              │
                        │      - Virtual Threads                      │
                        │      - Redis Write-Through                  │
@@ -55,6 +51,7 @@
                     │   (Redis)      │      │   (Multi-AZ)        │
                     │ - Cluster Mode │      │ - 포인트 데이터        │
                     │ - 잔액 캐시      │      │ - 트랜잭션 이력        │
+                    │ - 분산 락       │      │ - 파티셔닝 지원        │
                     └────────────────┘      └─────────────────────┘
                                                       │
                        ┌──────────────────────────────┴─────────────────┐
@@ -139,35 +136,102 @@ API → Redis: Write-Through 잔액 업데이트
 API → Client: 취소 완료 응답
 ```
 
-## ⏰ 배치 처리 시스템
+## ⏰ 배치 처리 시스템 (ECS Fargate)
+
+> **현재 구현**: `@Scheduled` 어노테이션 기반 (개발/테스트 환경)  
+> **프로덕션 아키텍처**: Spring Batch + ECS Fargate (실제 운영 환경)
+
+### 현재 구현 (@Scheduled)
+```java
+@Scheduled(cron = "0 0 * * * *") // 1시간마다 실행
+public void cleanupExpiredPoints() {
+    // 만료된 포인트 정리 로직
+    pointInstanceRepository.deleteExpiredPoints();
+    log.info("만료된 포인트 정리 완료");
+}
+```
+
+### 프로덕션 아키텍처 (Spring Batch + ECS Fargate)
+
+#### ECS Fargate 기반 배치 실행
+```yaml
+# ECS Task Definition
+{
+  "family": "point-batch-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "256",
+  "memory": "512",
+  "containerDefinitions": [
+    {
+      "name": "point-batch",
+      "image": "ms-giftpoint:latest",
+      "command": ["java", "-jar", "app.jar"],
+      "args": ["--spring.batch.job.names=cleanupExpiredPointsJob"]
+    }
+  ]
+}
+```
+
+### Cron Job 스케줄링
+```yaml
+# ECS Scheduled Task
+{
+  "scheduleExpression": "cron(0 0 * * * *)",  # 매시간 실행
+  "targetArn": "arn:aws:ecs:region:account:task-definition/point-batch-task",
+  "roleArn": "arn:aws:iam::account:role/ecsTaskExecutionRole"
+}
+```
 
 ### 만료 포인트 정리 배치
 ```java
-@Scheduled(cron = "0 0 * * * *") // 매시간 실행
-public void cleanupExpiredPoints() {
-    // 1. 만료된 PointInstance 조회
-    List<PointInstance> expiredPoints = findExpiredPoints();
+@Configuration
+@EnableBatchProcessing
+public class PointBatchConfig {
     
-    // 2. 만료 처리
-    expiredPoints.forEach(point -> {
-        point.setPointBalance(0L);
-        recordExpiredTransaction(point);
-    });
+    @Bean
+    public Job cleanupExpiredPointsJob() {
+        return jobBuilderFactory.get("cleanupExpiredPointsJob")
+            .incrementer(new RunIdIncrementer())
+            .start(cleanupExpiredPointsStep())
+            .build();
+    }
     
-    // 3. 영향받은 회원의 Redis 캐시 무효화
-    invalidateAffectedMemberCache(expiredPoints);
+    @Bean
+    public Step cleanupExpiredPointsStep() {
+        return stepBuilderFactory.get("cleanupExpiredPointsStep")
+            .<PointInstance, PointInstance>chunk(1000)
+            .reader(expiredPointsReader())
+            .processor(expiredPointsProcessor())
+            .writer(expiredPointsWriter())
+            .build();
+    }
 }
 ```
 
 ### 데이터 정합성 검증 배치
 ```java
-@Scheduled(cron = "0 0 1 * * *") // 매일 새벽 1시
-public void checkDataIntegrity() {
-    // 1. DB 기준 잔액 vs Redis 캐시 비교
-    // 2. 불일치 발견 시 Redis 업데이트
-    // 3. 알람 발송
+@Bean
+public Job checkDataIntegrityJob() {
+    return jobBuilderFactory.get("checkDataIntegrityJob")
+        .incrementer(new RunIdIncrementer())
+        .start(checkDataIntegrityStep())
+        .build();
 }
 ```
+
+### 배치 작업 종류
+
+#### 현재 구현 (@Scheduled)
+- **만료 포인트 정리**: 매시간 실행 (`@Scheduled(cron = "0 0 * * * *")`)
+- **데이터 정합성 검증**: 수동 실행 (API 엔드포인트)
+- **캐시 무효화**: 필요 시 수동 실행
+
+#### 프로덕션 아키텍처 (Spring Batch + ECS Fargate)
+- **만료 포인트 정리**: 매시간 실행 (EventBridge Cron)
+- **데이터 정합성 검증**: 매일 새벽 1시 (EventBridge Cron)
+- **통계 수집**: 매일 새벽 2시 (EventBridge Cron)
+- **캐시 무효화**: 필요 시 수동 실행 (ECS Task)
 
 ## 🛡️ 장애 대응 및 복구
 
@@ -377,9 +441,10 @@ curl -X DELETE http://localhost:8080/api/points/cache/member/1
 ## 🎯 확장성 고려사항
 
 ### 수평 확장
-- **API 서버**: ECS/EKS Auto Scaling
+- **API 서버**: ECS Fargate Auto Scaling
 - **Redis**: ElastiCache 클러스터 모드
 - **DB**: Read Replica 추가
+- **배치 작업**: ECS Fargate 스케일링
 
 ### 수직 확장
 - **인스턴스 타입**: 트래픽에 따른 스케일업
@@ -388,18 +453,38 @@ curl -X DELETE http://localhost:8080/api/points/cache/member/1
 
 ## 📋 요약
 
-### 핵심 아키텍처 특징
+### 현재 구현 (개발/테스트 환경)
 - **하이브리드 캐싱**: Write-Through + Cache-Aside
 - **Virtual Threads**: Java 21 기반 고성능 동시성
 - **분산 락**: Redis 기반 회원별 동시성 제어
 - **데이터 일관성**: DB 우선, Redis 보조 전략
 - **자동 복구**: 장애 시 Fallback 메커니즘
+- **배치 처리**: `@Scheduled` 어노테이션 기반
+
+### 프로덕션 아키텍처 (실제 운영 환경)
+- **하이브리드 캐싱**: Write-Through + Cache-Aside
+- **Virtual Threads**: Java 21 기반 고성능 동시성
+- **분산 락**: Redis 기반 회원별 동시성 제어
+- **데이터 일관성**: DB 우선, Redis 보조 전략
+- **자동 복구**: 장애 시 Fallback 메커니즘
+- **배치 처리**: Spring Batch + ECS Fargate + EventBridge
 
 ### 기술 스택
+
+#### 현재 구현 (개발/테스트 환경)
+- **Backend**: Spring Boot 3, Java 21, Virtual Threads
+- **Database**: H2 (개발), MySQL (테스트)
+- **Cache**: Redis (Docker Compose)
+- **Infrastructure**: 로컬 개발 환경
+- **Batch**: `@Scheduled` 어노테이션
+- **Monitoring**: Micrometer, Actuator
+
+#### 프로덕션 아키텍처 (실제 운영 환경)
 - **Backend**: Spring Boot 3, Java 21, Virtual Threads
 - **Database**: MySQL (RDS Multi-AZ)
 - **Cache**: Redis (ElastiCache Cluster)
-- **Infrastructure**: AWS ECS/EKS, ALB, CloudFront
+- **Infrastructure**: AWS ECS Fargate, ALB
+- **Batch**: Spring Batch (ECS Fargate Cron Jobs)
 - **Monitoring**: CloudWatch, X-Ray, Micrometer
 
 ### 운영 우수성
