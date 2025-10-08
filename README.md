@@ -15,7 +15,7 @@
 ## 🛠️ 기술 스택
 
 ### 핵심 프레임워크
-- **Java 21** (LTS, Virtual Threads, Record Patterns, Sequenced Collections)
+- **Java 21** (LTS, Virtual Threads, Records)
 - **Spring Boot 3.2.0** (Problem Details, Observability, Jakarta EE 9)
 - **Spring Data JPA** (데이터 접근)
 - **Spring AOP** (관점 지향 프로그래밍)
@@ -35,9 +35,6 @@
 
 ### Java 21 특화 기능
 - **Virtual Threads** (JEP 444) - 경량 스레드
-- **Record Patterns** (JEP 440) - 타입 안전한 데이터 모델링
-- **Sequenced Collections** (JEP 431) - 순서 보장 컬렉션
-- **CompletableFuture** - 비동기 병렬 처리
 
 ### Spring Boot 3 특화 기능
 - **Problem Details** (RFC 7807) - 표준화된 에러 응답
@@ -145,7 +142,7 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 - JVM 스레드 수 **대폭 감소** (200개 → 45개)
 
 **기술 선택 이유:**
-- **I/O 집약적 애플리케이션**에 최적화 (DB, Redis, Kafka, HTTP)
+- **I/O 집약적 애플리케이션**에 최적화 (DB, Redis)
 - **포인트 시스템** 특성상 대부분의 작업이 I/O 대기
 - **WebFlux 수준 성능**을 MVC 코드로 달성
 - **기존 코드 변경 없이** 성능 향상 가능
@@ -159,7 +156,6 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 **적용 위치:**
 - `application.yml` - Tomcat Virtual Thread 활성화
 - `build.gradle` - JVM Virtual Thread 스케줄러 옵션
-- `PointBatchService` - 비동기 배치 처리
 
 **설정:**
 ```yaml
@@ -194,63 +190,6 @@ bootRun {
 - **네이티브 라이브러리** 호환성 확인 필요
 - **ThreadLocal** 사용 시 주의 필요
 
-### 2. CompletableFuture (Structured Concurrency 대체) ✅
-**비동기 병렬 처리**로 배치 작업의 성능을 최적화합니다.
-
-**기술 선택 이유:**
-- **Structured Concurrency**는 Preview 기능으로 프로덕션 부적합
-- **CompletableFuture**는 안정적이고 검증된 API
-- **Virtual Threads**와 함께 사용하여 최적 성능 달성
-- **병렬 처리**로 배치 작업 시간 단축
-
-**적용 위치:**
-- `PointBatchService` - 만료된 포인트 정리, 잔액 정산, 사용 통계
-- `CompletableFuture.supplyAsync()` - 병렬 처리
-- Virtual Threads와 함께 사용하여 성능 최적화
-
-**처리 작업:**
-- 만료된 포인트 정리
-- 포인트 잔액 정산
-- 포인트 사용 통계 수집
-
-### 3. Record Patterns (JEP 440) ✅
-**타입 안전한 데이터 모델링**으로 코드 가독성을 향상시킵니다.
-
-**기술 선택 이유:**
-- **Lombok 대신 Java 21 네이티브 기능** 활용
-- **불변 데이터 모델링**으로 안전한 코드 작성
-- **패턴 매칭**과 함께 사용하여 코드 간소화
-- **DTO/Value Object** 구현에 최적화
-
-**적용 위치:**
-- `PointValidationResult` - 검증 결과 반환
-- `PointHistoryStats` - 통계 데이터 모델링
-- `CanceledPointDetail` - 취소 상세 정보
-
-**장점:**
-- 불변 데이터 모델링
-- 패턴 매칭과 함께 사용
-- Lombok 대신 Java 21 네이티브 기능 활용
-
-### 4. Sequenced Collections (JEP 431) ✅
-**순서 보장 컬렉션**으로 리스트 조작을 더 직관적으로 처리합니다.
-
-**기술 선택 이유:**
-- **포인트 히스토리**는 시간 순서가 중요한 데이터
-- **첫 번째/마지막 요소** 접근이 빈번한 작업
-- **역순 조회**가 필요한 비즈니스 로직
-- **API 가독성** 향상 및 코드 간소화
-
-**적용 위치:**
-- `PointHistoryService` - 포인트 히스토리 관리
-- `get(0)`, `get(size-1)` - 첫 번째/마지막 요소 접근
-- `reversed()` - 역순 조회
-
-**API 개선:**
-- `getFirst()`, `getLast()` - 명확한 메서드명
-- `reversed()` - 역순 뷰 반환
-- 순서 보장 인터페이스
-
 ## 🚀 빌드 및 실행 방법
 
 **Java 21 + Spring Boot 3** 환경에서 최적화된 빌드 및 실행 방법입니다.
@@ -262,11 +201,11 @@ cd ms-giftpoint
 ```
 
 ### 2. Docker Compose로 인프라 실행 (권장)
-**Redis, Kafka** 등 외부 서비스를 Docker로 실행합니다.
+**Redis** 등 외부 서비스를 Docker로 실행합니다.
 
 ```bash
-# Redis, Kafka, Zookeeper 실행
-docker-compose up -d
+# Redis 실행
+docker-compose up -d redis redis-commander
 
 # 실행 상태 확인
 docker-compose ps
@@ -312,8 +251,6 @@ java -jar build/libs/ms-giftpoint-1.0.0.jar
 
 ### 6. Docker 서비스 접속
 - **Redis**: localhost:6379
-- **Kafka**: localhost:9092
-- **Kafka UI**: http://localhost:8082 (Kafka 관리 도구)
 - **Redis Commander**: http://localhost:8081 (Redis 관리 도구)
 
 ### 7. 외부 DB 도구로 접속
@@ -643,9 +580,8 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 - 여러 포인트에서 차감 시 내역 반환
 
 **기술적 특징:**
-- **Record Patterns** 타입 안전한 데이터 모델링
-- **Sequenced Collections** 순서 보장 컬렉션 활용
 - **Problem Details** 표준화된 에러 응답
+- **VO에 Java Record 적용**: `MemberNumber`, `OrderId`, `PointAmount`
 
 ### 3. 포인트 취소 ✅
 **복잡한 취소 로직**을 안정적으로 처리하는 포인트 취소 기능입니다.
@@ -714,8 +650,6 @@ SPRING_PROFILES_ACTIVE=prod
 
 ### Java 21 특화 설정
 - **Virtual Threads** 활성화: `server.tomcat.virtual-threads.enabled: true`
-- **Record Patterns** 사용: Java 21 컴파일러 설정
-- **Sequenced Collections** 활용: 최신 컬렉션 API 사용
 
 ### Spring Boot 3 특화 설정
 - **Problem Details** 활성화: `application/problem+json` 지원
@@ -753,9 +687,7 @@ SPRING_PROFILES_ACTIVE=prod
 **최신 Java 21 기능**이 모두 적용되었습니다.
 
 - [O] **Virtual Threads** - 경량 스레드로 성능 향상
-- [O] **CompletableFuture** - 비동기 병렬 처리
-- [O] **Record Patterns** - 타입 안전한 데이터 모델링
-- [O] **Sequenced Collections** - 순서 보장 컬렉션 API
+- [O] **Records** - 불변 VO/커맨드 모델 적용 (MemberNumber, OrderId, PointAmount, PointNumber, PointUse, PointUseCancel, PointEarnCancel)
 
 #### 기술적 성과
 **Java 21 + Spring Boot 3** 조합의 시너지 효과를 달성했습니다.
@@ -1068,7 +1000,7 @@ curl -X POST http://localhost:8080/api/points/earn \
 
 #### Java 21 기능
 - **Virtual Threads**: 경량 스레드로 성능 향상
-- **Record Patterns**: 타입 안전한 데이터 모델링
+- **Records**: 타입 안전한 데이터 모델링
 - **Sequenced Collections**: 순서 보장 컬렉션 API
 - **CompletableFuture**: 비동기 병렬 처리
 
@@ -1169,3 +1101,4 @@ bootRun {
 - **Problem Details** 표준화된 에러 처리
 - **Redis 캐싱** 성능 최적화
 - **Observability** 실시간 모니터링
+
