@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.SequencedCollection;
 
 /**
  * 포인트 사용 취소 응답 DTO
@@ -34,7 +34,7 @@ public class UseCancelResponse {
     private String orderId; // 주문 번호
     private Long totalCanceledAmount; // 총 취소 금액
     private Long totalBalance; // 취소 후 총 잔액
-    private List<CanceledPointDetail> canceledPoints; // 취소된 포인트 상세 목록
+    private SequencedCollection<CanceledPointDetail> canceledPoints; // 취소된 포인트 상세 목록
     private LocalDateTime canceledAt; // 취소 일시
 }
 

@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.SequencedCollection;
 
 /**
  * 포인트 사용 응답 DTO
@@ -33,7 +33,7 @@ public class UsePointResponse {
     private String orderId; // 주문 번호
     private Long totalUsedAmount; // 총 사용 금액
     private Long totalBalance; // 사용 후 총 잔액
-    private List<UsedPointDetail> usedPoints; // 사용된 포인트 상세 목록
+    private SequencedCollection<UsedPointDetail> usedPoints; // 사용된 포인트 상세 목록
     private LocalDateTime usedAt; // 사용 일시
 }
 

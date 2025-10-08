@@ -190,6 +190,17 @@ bootRun {
 - **네이티브 라이브러리** 호환성 확인 필요
 - **ThreadLocal** 사용 시 주의 필요
 
+### 2. Records ✅
+**불변 VO/커맨드 모델**에 Records를 적용했습니다.
+- 적용 대상: `MemberNumber`, `OrderId`, `PointAmount`, `PointNumber`, `PointUse`, `PointUseCancel`, `PointEarnCancel`
+
+### 3. Sequenced Collections (JEP 431) ✅
+**순서 보장 컬렉션 인터페이스**를 응답 DTO에 적용했습니다.
+- 적용 위치:
+  - `UsePointResponse.usedPoints: SequencedCollection<UsedPointDetail>`
+  - `UseCancelResponse.canceledPoints: SequencedCollection<CanceledPointDetail>`
+- 사용 예: 테스트 코드에서 인덱스 대신 `getFirst()`, `getLast()` 사용
+
 ## 🚀 빌드 및 실행 방법
 
 **Java 21 + Spring Boot 3** 환경에서 최적화된 빌드 및 실행 방법입니다.
@@ -582,6 +593,7 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 **기술적 특징:**
 - **Problem Details** 표준화된 에러 응답
 - **VO에 Java Record 적용**: `MemberNumber`, `OrderId`, `PointAmount`
+- **Sequenced Collections** 기반 응답 정렬 보장
 
 ### 3. 포인트 취소 ✅
 **복잡한 취소 로직**을 안정적으로 처리하는 포인트 취소 기능입니다.
@@ -688,6 +700,7 @@ SPRING_PROFILES_ACTIVE=prod
 
 - [O] **Virtual Threads** - 경량 스레드로 성능 향상
 - [O] **Records** - 불변 VO/커맨드 모델 적용 (MemberNumber, OrderId, PointAmount, PointNumber, PointUse, PointUseCancel, PointEarnCancel)
+- [O] **Sequenced Collections** - 응답 DTO에 적용
 
 #### 기술적 성과
 **Java 21 + Spring Boot 3** 조합의 시너지 효과를 달성했습니다.
@@ -861,8 +874,8 @@ curl -X POST http://localhost:8080/api/points/use/cancel \
 ```
 
 **기술적 특징:**
-- **CompletableFuture** 비동기 병렬 처리
 - **만료된 포인트 신규 적립** 복잡한 취소 로직 처리
+- **Sequenced Collections** 기반 응답 정렬 보장
 
 ### API 성능 특징
 **Java 21 + Spring Boot 3** 조합의 성능 최적화 특징입니다.
@@ -1002,7 +1015,6 @@ curl -X POST http://localhost:8080/api/points/earn \
 - **Virtual Threads**: 경량 스레드로 성능 향상
 - **Records**: 타입 안전한 데이터 모델링
 - **Sequenced Collections**: 순서 보장 컬렉션 API
-- **CompletableFuture**: 비동기 병렬 처리
 
 ### AOP 기반 메트릭 수집
 **관점 지향 프로그래밍**으로 메트릭 수집을 자동화합니다.
@@ -1044,6 +1056,7 @@ spring:
       enabled: true
 ```
 
+**JVM 옵션:**
 ```gradle
 # build.gradle
 bootRun {
@@ -1066,9 +1079,8 @@ bootRun {
 
 **통합 효과:**
 - **Virtual Threads + AOP**: 경량 스레드와 자동 메트릭 수집
-- **Record Patterns + Problem Details**: 타입 안전성과 표준화된 에러 처리
-- **Sequenced Collections + Redis**: 효율적인 데이터 처리와 캐싱
-- **CompletableFuture + Observability**: 비동기 처리와 실시간 모니터링
+- **Records + Problem Details**: 불변 데이터 모델과 표준화된 에러 처리
+- **Sequenced Collections + Redis**: 응답 정렬 가독성과 캐싱 성능
 
 ### 아키텍처 기술적 특징
 **Java 21 + Spring Boot 3** 조합의 아키텍처 특징입니다.
@@ -1084,7 +1096,7 @@ bootRun {
 이 프로젝트는 **Java 21 + Spring Boot 3** 최신 기술 스택을 활용한 무료 포인트 시스템 개발을 위해 작성되었습니다.
 
 **기술적 특징:**
-- **Java 21**: Virtual Threads, Record Patterns, Sequenced Collections
+- **Java 21**: Virtual Threads, Records, Sequenced Collections
 - **Spring Boot 3**: Problem Details, Observability, Jakarta EE 9
 - **성능 최적화**: AOP 메트릭, Redis 캐싱, Virtual Threads
 - **모니터링**: Micrometer, Prometheus, Zipkin 연동

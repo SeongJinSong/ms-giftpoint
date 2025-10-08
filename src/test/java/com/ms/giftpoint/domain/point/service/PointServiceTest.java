@@ -177,12 +177,14 @@ class PointServiceTest {
         assertThat(useResponse.getUsedPoints()).hasSize(2);
         
         // MANUAL 먼저 사용
-        assertThat(useResponse.getUsedPoints().get(0).getPointNo()).isEqualTo(manualResponse.getPointNo());
-        assertThat(useResponse.getUsedPoints().get(0).getUsedAmount()).isEqualTo(500L);
+        var firstUsed = useResponse.getUsedPoints().getFirst();
+        assertThat(firstUsed.getPointNo()).isEqualTo(manualResponse.getPointNo());
+        assertThat(firstUsed.getUsedAmount()).isEqualTo(500L);
         
         // 그 다음 NORMAL 사용
-        assertThat(useResponse.getUsedPoints().get(1).getPointNo()).isEqualTo(normalResponse.getPointNo());
-        assertThat(useResponse.getUsedPoints().get(1).getUsedAmount()).isEqualTo(100L);
+        var lastUsed = useResponse.getUsedPoints().getLast();
+        assertThat(lastUsed.getPointNo()).isEqualTo(normalResponse.getPointNo());
+        assertThat(lastUsed.getUsedAmount()).isEqualTo(100L);
     }
 
     @Test
@@ -218,12 +220,14 @@ class PointServiceTest {
         assertThat(useResponse.getUsedPoints()).hasSize(2);
         
         // 만료일 짧은 것 먼저
-        assertThat(useResponse.getUsedPoints().get(0).getPointNo()).isEqualTo(shortExpireResponse.getPointNo());
-        assertThat(useResponse.getUsedPoints().get(0).getUsedAmount()).isEqualTo(500L);
+        var first = useResponse.getUsedPoints().getFirst();
+        assertThat(first.getPointNo()).isEqualTo(shortExpireResponse.getPointNo());
+        assertThat(first.getUsedAmount()).isEqualTo(500L);
         
         // 그 다음 만료일 긴 것
-        assertThat(useResponse.getUsedPoints().get(1).getPointNo()).isEqualTo(longExpireResponse.getPointNo());
-        assertThat(useResponse.getUsedPoints().get(1).getUsedAmount()).isEqualTo(100L);
+        var last = useResponse.getUsedPoints().getLast();
+        assertThat(last.getPointNo()).isEqualTo(longExpireResponse.getPointNo());
+        assertThat(last.getUsedAmount()).isEqualTo(100L);
     }
 
     @Test
@@ -268,14 +272,16 @@ class PointServiceTest {
         assertThat(cancelResponse.getCanceledPoints()).hasSize(2);
         
         // 역순으로 NORMAL 먼저 복구
-        assertThat(cancelResponse.getCanceledPoints().get(0).getPointNo()).isEqualTo(normalResponse.getPointNo());
-        assertThat(cancelResponse.getCanceledPoints().get(0).getCanceledAmount()).isEqualTo(100L);
-        assertThat(cancelResponse.getCanceledPoints().get(0).isExpired()).isFalse();
+        var c0 = cancelResponse.getCanceledPoints().getFirst();
+        assertThat(c0.getPointNo()).isEqualTo(normalResponse.getPointNo());
+        assertThat(c0.getCanceledAmount()).isEqualTo(100L);
+        assertThat(c0.isExpired()).isFalse();
         
         // 그 다음 MANUAL 복구
-        assertThat(cancelResponse.getCanceledPoints().get(1).getPointNo()).isEqualTo(manualResponse.getPointNo());
-        assertThat(cancelResponse.getCanceledPoints().get(1).getCanceledAmount()).isEqualTo(200L);
-        assertThat(cancelResponse.getCanceledPoints().get(1).isExpired()).isFalse();
+        var c1 = cancelResponse.getCanceledPoints().getLast();
+        assertThat(c1.getPointNo()).isEqualTo(manualResponse.getPointNo());
+        assertThat(c1.getCanceledAmount()).isEqualTo(200L);
+        assertThat(c1.isExpired()).isFalse();
     }
 
     @Test
@@ -372,11 +378,12 @@ class PointServiceTest {
         assertThat(cancelResponse.getTotalCanceledAmount()).isEqualTo(500L);
         assertThat(cancelResponse.getTotalBalance()).isEqualTo(1000L); // 500원 잔액 + 500원 신규 적립
         assertThat(cancelResponse.getCanceledPoints()).hasSize(1);
-        assertThat(cancelResponse.getCanceledPoints().get(0).isExpired()).isTrue(); // 만료되어 신규 적립
-        assertThat(cancelResponse.getCanceledPoints().get(0).getCanceledAmount()).isEqualTo(500L);
+        var e0 = cancelResponse.getCanceledPoints().getFirst();
+        assertThat(e0.isExpired()).isTrue(); // 만료되어 신규 적립
+        assertThat(e0.getCanceledAmount()).isEqualTo(500L);
         
         // 신규 포인트 번호는 원본과 달라야 함
-        Long newPointNo = cancelResponse.getCanceledPoints().get(0).getPointNo();
+        Long newPointNo = e0.getPointNo();
         assertThat(newPointNo).isNotEqualTo(earnResponse.getPointNo());
         
         // 신규 포인트 인스턴스 확인
