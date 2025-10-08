@@ -25,7 +25,6 @@
 - **Redis** (캐싱, 설정값 관리)
 
 ### 메시징 & 모니터링
-- **Kafka** (비동기 처리)
 - **Micrometer** (메트릭 수집, Prometheus 연동)
 - **Zipkin** (분산 추적)
 
@@ -35,6 +34,8 @@
 
 ### Java 21 특화 기능
 - **Virtual Threads** (JEP 444) - 경량 스레드
+- **Record Patterns (JEP 440/441, Java 21)** - 레코드 패턴 적용
+- **Sequenced Collections** (JEP 431) - 순서 보장 컬렉션 API
 
 ### Spring Boot 3 특화 기능
 - **Problem Details** (RFC 7807) - 표준화된 에러 응답
@@ -194,7 +195,11 @@ bootRun {
 **불변 VO/커맨드 모델**에 Records를 적용했습니다.
 - 적용 대상: `MemberNumber`, `OrderId`, `PointAmount`, `PointNumber`, `PointUse`, `PointUseCancel`, `PointEarnCancel`
 
-### 3. Sequenced Collections (JEP 431) ✅
+### 3. Record Patterns (JEP 440/441, Java 21) ✅
+**레코드 패턴 매칭**으로 도메인 커맨드 구조를 안전하게 분해합니다.
+- 적용 위치: 서비스 계층 `PointService` 메서드 초입 (earnCancel/usePoint/useCancel)
+
+### 4. Sequenced Collections (JEP 431) ✅
 **순서 보장 컬렉션 인터페이스**를 응답 DTO에 적용했습니다.
 - 적용 위치:
   - `UsePointResponse.usedPoints: SequencedCollection<UsedPointDetail>`

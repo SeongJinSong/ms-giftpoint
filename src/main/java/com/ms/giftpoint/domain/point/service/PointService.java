@@ -208,16 +208,19 @@ public class PointService {
     )
     @PointMetrics(operation = "earn_cancel", description = "포인트 적립 취소 작업")
     public EarnCancelResponse earnCancel(@NonNull PointEarnCancel command) {
-        log.info("포인트 적립 취소 요청: 회원번호={}, 포인트번호={}", 
-                command.memberNumber(), command.pointNumber());
+        // 한글 주석: 레코드 패턴으로 의미 있는 지역변수 추출 (가독성/안전성 향상)
+        if (!(command instanceof PointEarnCancel(var memberNumber, var pointNumber))) {
+            throw new IllegalArgumentException("잘못된 취소 커맨드");
+        }
+        log.info("포인트 적립 취소 요청: 회원번호={}, 포인트번호={}", memberNumber, pointNumber);
 
         // 1. 포인트 인스턴스 조회
-        PointInstance pointInstance = pointInstanceRepository.findById(command.pointNumber().value())
+        PointInstance pointInstance = pointInstanceRepository.findById(pointNumber.value())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "존재하지 않는 포인트입니다: " + command.pointNumber()));
+                        "존재하지 않는 포인트입니다: " + pointNumber));
 
         // 2. 회원번호 검증
-        if (!pointInstance.getMemberNumber().equals(command.memberNumber().value())) {
+        if (!pointInstance.getMemberNumber().equals(memberNumber.value())) {
             throw new IllegalArgumentException("포인트 소유자가 아닙니다");
         }
 
@@ -232,9 +235,9 @@ public class PointService {
         }
 
         // 4. 회원 포인트 잔액 조회
-        memberPointRepository.findById(command.memberNumber().value())
+        memberPointRepository.findById(memberNumber.value())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "존재하지 않는 회원입니다: " + command.memberNumber()));
+                        "존재하지 않는 회원입니다: " + memberNumber));
 
         // 5. 포인트 인스턴스 잔액을 0으로 설정 (취소 처리)
         // 실제 적립된 금액만 취소 (EXCEED_LIMIT으로 트리밍된 경우 고려)
@@ -254,17 +257,17 @@ public class PointService {
         pointTxHistoryRepository.save(cancelTxHistory);
 
         // 7. Redis Write-Through: 실제 적립된 금액만 차감
-        Long currentBalance = memberPointService.getMemberPointBalance(command.memberNumber().value());
+        Long currentBalance = memberPointService.getMemberPointBalance(memberNumber.value());
         Long newBalance = currentBalance - actualEarnedAmount;
-        redisService.setMemberBalance(command.memberNumber().value(), newBalance);
+        redisService.setMemberBalance(memberNumber.value(), newBalance);
 
         log.info("포인트 적립 취소 완료: 포인트번호={}, 실제취소금액={}, 총잔액={}", 
                 command.pointNumber(), actualEarnedAmount, newBalance);
 
         return EarnCancelResponse.builder()
                 .txNo(cancelTxHistory.getTxNo())
-                .memberNumber(command.memberNumber().value())
-                .pointNo(command.pointNumber().value())
+                .memberNumber(memberNumber.value())
+                .pointNo(pointNumber.value())
                 .canceledAmount(actualEarnedAmount) // 실제 적립된 금액 반환
                 .totalBalance(newBalance)
                 .canceledAt(cancelTxHistory.getCreatedAt())
@@ -284,32 +287,35 @@ public class PointService {
     )
     @PointMetrics(operation = "use", description = "포인트 사용 작업")
     public UsePointResponse usePoint(@NonNull PointUse command) {
-        log.info("포인트 사용 요청: 회원번호={}, 주문번호={}, 금액={}",
-                command.memberNumber(), command.orderId(), command.amount());
+        // 한글 주석: 레코드 패턴으로 의미 있는 지역변수 추출
+        if (!(command instanceof PointUse(var memberNumber, var orderId, var amount))) {
+            throw new IllegalArgumentException("잘못된 사용 커맨드");
+        }
+        log.info("포인트 사용 요청: 회원번호={}, 주문번호={}, 금액={}", memberNumber, orderId, amount);
 
         // 1. 회원 존재 여부 확인
-        memberPointRepository.findById(command.memberNumber().value())
+        memberPointRepository.findById(memberNumber.value())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "존재하지 않는 회원입니다: " + command.memberNumber()));
+                        "존재하지 않는 회원입니다: " + memberNumber));
 
         // 2. 사용 가능한 잔액 확인 (Redis에서 조회)
-        Long currentBalance = memberPointService.getMemberPointBalance(command.memberNumber().value());
-        if (currentBalance < command.amount().value()) {
+        Long currentBalance = memberPointService.getMemberPointBalance(memberNumber.value());
+        if (currentBalance < amount.value()) {
             throw new IllegalArgumentException(
                     "포인트 잔액이 부족합니다. 현재잔액=" + currentBalance
-                            + ", 사용요청=" + command.amount());
+                            + ", 사용요청=" + amount);
         }
 
         // 3. 사용 가능한 포인트 조회 (우선순위 적용)
         List<PointInstance> availablePoints = pointInstanceRepository.findAvailablePointsForUse(
-                command.memberNumber().value(), LocalDateTime.now());
+                memberNumber.value(), LocalDateTime.now());
 
         if (availablePoints.isEmpty()) {
             throw new IllegalArgumentException("사용 가능한 포인트가 없습니다");
         }
 
         // 4. 포인트 차감 및 거래 이력 기록
-        Long remainingAmount = command.amount().value();
+        Long remainingAmount = amount.value();
         List<UsePointResponse.UsedPointDetail> usedPointDetails = new ArrayList<>();
         int txOrder = 1; // 사용 순서
 
@@ -327,8 +333,8 @@ public class PointService {
 
             // 거래 이력 기록
             PointTxHistory txHistory = PointTxHistory.builder()
-                    .memberNumber(command.memberNumber().value())
-                    .orderId(command.orderId().value())
+                    .memberNumber(memberNumber.value())
+                    .orderId(orderId.value())
                     .txType(TxType.USE)
                     .txOrder(txOrder++)
                     .pointNo(pointInstance.getPointNo())
@@ -349,16 +355,16 @@ public class PointService {
         }
 
         // 5. Redis Write-Through: 잔액 차감
-        Long newBalance = currentBalance - command.amount().value();
-        redisService.setMemberBalance(command.memberNumber().value(), newBalance);
+        Long newBalance = currentBalance - amount.value();
+        redisService.setMemberBalance(memberNumber.value(), newBalance);
 
         log.info("포인트 사용 완료: 주문번호={}, 사용금액={}, 총잔액={}",
                 command.orderId(), command.amount(), newBalance);
 
         return UsePointResponse.builder()
-                .memberNumber(command.memberNumber().value())
-                .orderId(command.orderId().value())
-                .totalUsedAmount(command.amount().value())
+                .memberNumber(memberNumber.value())
+                .orderId(orderId.value())
+                .totalUsedAmount(amount.value())
                 .totalBalance(newBalance)
                 .usedPoints(usedPointDetails)
                 .usedAt(LocalDateTime.now())
@@ -377,17 +383,20 @@ public class PointService {
     )
     @PointMetrics(operation = "use_cancel", description = "포인트 사용 취소 작업")
     public UseCancelResponse useCancel(@NonNull PointUseCancel command) {
-        log.info("포인트 사용 취소 요청: 회원번호={}, 주문번호={}, 금액={}",
-                command.memberNumber(), command.orderId(), command.amount());
+        // 한글 주석: 레코드 패턴으로 의미 있는 지역변수 추출
+        if (!(command instanceof PointUseCancel(var memberNumber, var orderId, var amount))) {
+            throw new IllegalArgumentException("잘못된 사용 취소 커맨드");
+        }
+        log.info("포인트 사용 취소 요청: 회원번호={}, 주문번호={}, 금액={}", memberNumber, orderId, amount);
 
         // 1. 회원 포인트 잔액 조회
-        MemberPoint memberPoint = memberPointRepository.findById(command.memberNumber().value())
+        MemberPoint memberPoint = memberPointRepository.findById(memberNumber.value())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "존재하지 않는 회원입니다: " + command.memberNumber()));
+                        "존재하지 않는 회원입니다: " + memberNumber));
 
         // 2. 해당 주문의 사용 이력 조회 (역순으로 - 최근 사용부터 취소)
         List<PointTxHistory> useHistories = pointTxHistoryRepository
-                .findByOrderIdAndTxTypeOrderByTxOrderDesc(command.orderId().value(), TxType.USE);
+                .findByOrderIdAndTxTypeOrderByTxOrderDesc(orderId.value(), TxType.USE);
 
         if (useHistories.isEmpty()) {
             throw new IllegalArgumentException("해당 주문의 사용 이력이 없습니다: " + command.orderId());
@@ -398,12 +407,12 @@ public class PointService {
                 .mapToLong(h -> Math.abs(h.getAmount()))
                 .sum();
 
-        if (command.amount().value() > totalUsedAmount) {
+        if (amount.value() > totalUsedAmount) {
             throw new IllegalArgumentException("취소 금액이 사용 금액을 초과합니다");
         }
 
         // 4. 포인트 복구 및 거래 이력 기록 (역순으로 취소)
-        long remainingCancelAmount = command.amount().value();
+        long remainingCancelAmount = amount.value();
         List<UseCancelResponse.CanceledPointDetail> canceledPointDetails = new ArrayList<>();
         int txOrder = 1;
         LocalDateTime now = LocalDateTime.now();
@@ -427,8 +436,8 @@ public class PointService {
             if (isExpired) {
                     // 만료된 포인트는 신규 적립
                     PointInstance newPoint = PointInstance.builder()
-                            .memberNumber(command.memberNumber().value())
-                            .orderId(command.orderId().value())
+                            .memberNumber(memberNumber.value())
+                            .orderId(orderId.value())
                             .pointType(pointInstance.getPointType()) // 원래 타입 유지
                             .initialAmount(cancelAmount)
                             .pointBalance(cancelAmount)
@@ -462,8 +471,8 @@ public class PointService {
 
             // 취소 거래 이력 기록 (양수로 기록)
             PointTxHistory cancelTxHistory = PointTxHistory.builder()
-                    .memberNumber(command.memberNumber().value())
-                    .orderId(command.orderId().value())
+                    .memberNumber(memberNumber.value())
+                    .orderId(orderId.value())
                     .txType(TxType.USE_CANCEL)
                     .txOrder(txOrder++)
                     .pointNo(useHistory.getPointNo())
@@ -475,8 +484,8 @@ public class PointService {
         }
 
         // 5. Redis Write-Through: 잔액 증가 후 한도 초과 시 사후 트리밍
-        long currentBalance = memberPointService.getMemberPointBalance(command.memberNumber().value());
-        long tentativeBalance = currentBalance + command.amount().value();
+        long currentBalance = memberPointService.getMemberPointBalance(memberNumber.value());
+        long tentativeBalance = currentBalance + amount.value();
 
         long trimmedAmount = 0L;
         if (tentativeBalance > memberPoint.getMaxPointBalance()) {
@@ -485,15 +494,15 @@ public class PointService {
         }
 
         Long newBalance = tentativeBalance - trimmedAmount;
-        redisService.setMemberBalance(command.memberNumber().value(), newBalance);
+        redisService.setMemberBalance(memberNumber.value(), newBalance);
 
         log.info("포인트 사용 취소 완료: 주문번호={}, 취소금액={}, 트리밍={}, 총잔액={}",
-                command.orderId(), command.amount(), trimmedAmount, newBalance);
+                orderId, amount, trimmedAmount, newBalance);
 
         return UseCancelResponse.builder()
-                .memberNumber(command.memberNumber().value())
-                .orderId(command.orderId().value())
-                .totalCanceledAmount(command.amount().value())
+                .memberNumber(memberNumber.value())
+                .orderId(orderId.value())
+                .totalCanceledAmount(amount.value())
                 .totalBalance(newBalance)
                 .canceledPoints(canceledPointDetails)
                 .canceledAt(now)
