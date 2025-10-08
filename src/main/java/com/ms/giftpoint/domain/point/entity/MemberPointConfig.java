@@ -16,9 +16,9 @@ import org.hibernate.annotations.Comment;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Entity
-@Table(name = "member_point")
+@Table(name = "member_point_config")
 @Comment("회원별 포인트 설정 테이블")
-public class MemberPoint extends BaseTimeEntity {
+public class MemberPointConfig extends BaseTimeEntity {
 
     @Id
     @Column(name = "mem_no", nullable = false)

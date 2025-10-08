@@ -1,6 +1,6 @@
 package com.ms.giftpoint.domain.point.service;
 
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.entity.PointTxHistory;
 import com.ms.giftpoint.domain.point.enums.TxType;
@@ -35,7 +35,6 @@ public class PointBatchService {
     /**
      * 데이터 정합성 체크 배치 (1시간마다 실행)
      * - SUM(point_instance.point_balance) = SUM(point_tx_history.amount)
-     * - member_point.point_balance는 제거되었으므로 위 두 값만 비교
      *
      * 실무에서는 이 배치가 여러 서버에서 중복 실행되지 않도록 분산 락(예: ShedLock)을 사용해야 함
      */
@@ -47,9 +46,9 @@ public class PointBatchService {
         List<String> errors = new ArrayList<>();
         
         // 모든 회원의 포인트 잔액 체크 (DB에서 직접 집계하여 성능 최적화)
-        List<MemberPoint> allMembers = memberPointRepository.findAll();
+        List<MemberPointConfig> allMembers = memberPointRepository.findAll();
         
-        for (MemberPoint member : allMembers) {
+        for (MemberPointConfig member : allMembers) {
             Long memberNumber = member.getMemberNumber();
             
             // point_instance 합계와 point_tx_history 합계 비교 (DB 단에서 집계)
@@ -117,7 +116,6 @@ public class PointBatchService {
      * 만료된 포인트 정리 배치 (매 시 정각 실행)
      * - point_instance.point_balance를 0으로 업데이트 (디스크 공간 절약)
      * - point_tx_history에 EXPIRED 기록 (감사 로그)
-     * - member_point.point_balance 차감
      * 
      * 참고: 실제 만료 처리는 조회/사용 시점에 실시간으로 처리됨 (expiredAt > now)
      *       이 배치는 단순히 이미 사용 불가능한 포인트를 정리하는 역할
@@ -158,8 +156,7 @@ public class PointBatchService {
                 .amount(-expiredAmount) // 만료는 음수로 기록
                 .build();
             pointTxHistoryRepository.save(txHistory);
-            
-            // 참고: member_point.pointBalance는 제거됨
+
             // Redis 잔액은 다음 조회 시 자동으로 DB에서 실시간 계산되므로 별도 업데이트 불필요
             
             cleanedCount++;

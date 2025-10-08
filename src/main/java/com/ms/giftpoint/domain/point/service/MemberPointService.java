@@ -2,7 +2,7 @@ package com.ms.giftpoint.domain.point.service;
 
 import com.ms.giftpoint.api.point.dto.MemberPointResponse;
 import com.ms.giftpoint.api.point.dto.MemberPointUpdateRequest;
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
 import com.ms.giftpoint.domain.point.repository.PointInstanceRepository;
 import lombok.RequiredArgsConstructor;
@@ -52,13 +52,13 @@ public class MemberPointService {
     public MemberPointResponse getMemberPoint(Long memberNumber) {
         log.info("회원 포인트 조회: {}", memberNumber);
         
-        MemberPoint memberPoint = memberPointRepository.findById(memberNumber)
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(memberNumber)
                 .orElseThrow(() -> new IllegalArgumentException("회원 포인트 정보를 찾을 수 없습니다: " + memberNumber));
         
         // 잔액은 별도로 조회
         Long balance = getMemberPointBalance(memberNumber);
         
-        return MemberPointResponse.from(memberPoint, balance);
+        return MemberPointResponse.from(memberPointConfig, balance);
     }
 
     /**
@@ -71,7 +71,7 @@ public class MemberPointService {
                 request.getMemberNumber(), request.getPointMax());
         
         // 현재 잔액이 새로운 한도를 초과하는지 확인
-        MemberPoint memberPoint = memberPointRepository.findById(request.getMemberNumber())
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(request.getMemberNumber())
                 .orElseThrow(() -> new IllegalArgumentException("회원을 찾을 수 없습니다: " + request.getMemberNumber()));
         
         Long currentBalance = getMemberPointBalance(request.getMemberNumber());
@@ -83,13 +83,13 @@ public class MemberPointService {
         }
         
         // 포인트 한도 업데이트
-        memberPoint.setMaxPointBalance(request.getPointMax());
-        MemberPoint savedMemberPoint = memberPointRepository.save(memberPoint);
+        memberPointConfig.setMaxPointBalance(request.getPointMax());
+        MemberPointConfig savedMemberPointConfig = memberPointRepository.save(memberPointConfig);
         
         log.info("회원 포인트 한도 변경 완료: 회원번호={}, 최대한도={}", 
                 request.getMemberNumber(), request.getPointMax());
         
-        return MemberPointResponse.from(savedMemberPoint, currentBalance);
+        return MemberPointResponse.from(savedMemberPointConfig, currentBalance);
     }
 
     /**
@@ -124,7 +124,7 @@ public class MemberPointService {
     public Long getMemberPointMax(Long memberNumber) {
         log.info("회원 포인트 한도 조회: {}", memberNumber);
         return memberPointRepository.findById(memberNumber)
-                .map(MemberPoint::getMaxPointBalance)
+                .map(MemberPointConfig::getMaxPointBalance)
                 .orElseThrow(() -> new IllegalArgumentException("회원을 찾을 수 없습니다: " + memberNumber));
     }
 }

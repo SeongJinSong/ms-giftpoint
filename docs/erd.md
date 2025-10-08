@@ -28,7 +28,7 @@
 - 사용 취소 시 만료된 포인트는 신규 적립 처리
 
 ### 6. 개인별 최대 보유 금액
-- `member_point.point_max`로 회원별로 다른 제한 설정 가능
+- `member_point_config.point_max`로 회원별로 다른 제한 설정 가능
 - 하드코딩 없이 동적으로 관리
 
 ### 7. Redis 기반 잔액 관리 (요약)
@@ -39,7 +39,7 @@
 
 ## 테이블 설계
 
-### 1. member_point (회원 포인트)
+### 1. member_point_config (회원 포인트)
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | mem_no | BIGINT | PK | 회원번호 (회원 팀 member 테이블 참조) |
@@ -59,7 +59,7 @@
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | point_no | BIGINT | PK, AUTO_INCREMENT | 포인트 인스턴스 번호 |
-| mem_no | BIGINT | FK → member_point.mem_no, NOT NULL | 회원번호 |
+| mem_no | BIGINT | FK → member_point_config.mem_no, NOT NULL | 회원번호 |
 | point_type | VARCHAR(20) | NOT NULL | 포인트 타입 (NORMAL, MANUAL) |
 | point_init_balance | BIGINT | NOT NULL | 초기 지급 금액 |
 | point_balance | BIGINT | NOT NULL | 현재 남은 금액 |
@@ -87,7 +87,7 @@
 | 컬럼명 | 타입 | 제약조건 | 설명 |
 |--------|------|----------|------|
 | tx_no | BIGINT | PK, AUTO_INCREMENT | 거래 번호 |
-| mem_no | BIGINT | FK → member_point.mem_no, NOT NULL | 회원번호 |
+| mem_no | BIGINT | FK → member_point_config.mem_no, NOT NULL | 회원번호 |
 | point_no | BIGINT | FK → point_instance.point_no | 포인트 인스턴스 번호 |
 | tx_type | VARCHAR(20) | NOT NULL | 거래 타입 (EARN, USE, USE_CANCEL, EARN_CANCEL) |
 | tx_order | INT | | 거래순서 (같은 order_id 내에서 순서, 주로 USE 거래에서 사용) |
@@ -173,7 +173,7 @@ CREATE INDEX idx_tx_history_type ON point_tx_history(tx_type, created_at DESC);
    - `MIN_EXPIRE_DAYS`, `MAX_EXPIRE_DAYS`
 3. **유효성 검증**:
    - 적립 금액이 최소~최대 범위 내인지 확인
-   - 적립 후 총 잔액이 `member_point.point_max`를 초과하지 않는지 확인
+   - 적립 후 총 잔액이 `member_point_config.point_max`를 초과하지 않는지 확인
    - 만료일이 최소 1일 이상, 최대 5년 미만인지 확인
 4. **`point_instance` 생성**:
    - `point_init_balance`, `point_balance` 동일하게 설정
@@ -271,7 +271,7 @@ tx_no: 2, point_no: B, tx_type: USE, amount: -200, order_id: A1234, tx_order: 2
 
 ```
 ┌──────────────────────┐
-│   member_point       │
+│  member_point_config │
 ├──────────────────────┤
 │ PK mem_no            │
 │    point_max         │

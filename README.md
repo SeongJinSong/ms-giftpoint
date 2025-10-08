@@ -328,7 +328,7 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 ### 주요 엔티티 (구현 완료)
 **Java 21 + Spring Boot 3** 환경에서 최적화된 데이터베이스 설계입니다.
 
-- **member_point** - 회원별 포인트 한도 설정 (잔액은 Redis에서 관리)
+- **member_point_config** - 회원별 포인트 한도 설정 (잔액은 Redis에서 관리)
 - **point_instance** - 개별 포인트 인스턴스 (생명주기 관리)
 - **point_tx_history** - 포인트 거래 이력 (1원 단위 추적)
 - **point_config** - 시스템 설정 (Key-Value)
@@ -348,7 +348,7 @@ H2 TCP 서버가 포트 9093에서 실행되므로 외부 DB 도구로 접속 �
 ```
 point_instance.point_balance (실제 포인트 잔액)
 point_tx_history.amount (거래 이력)
-member_point.max_point_balance (개인별 한도)
+member_point_config.max_point_balance (개인별 한도)
 ```
 
 **DB의 역할:**
@@ -641,7 +641,6 @@ public EarnPointResponse earnPoint(EarnPointRequest request) {
 ```
 
 **기술적 특징:**
-- **CompletableFuture** 비동기 병렬 처리
 - **Virtual Threads** 경량 스레드로 성능 향상
 - **AOP 메트릭** 자동화된 성능 모니터링
 - **정확한 금액 계산** 트리밍 로직 고려

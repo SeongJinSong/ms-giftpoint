@@ -70,7 +70,6 @@ public class PointBatchController {
      * 만료된 포인트 정리 배치 수동 실행
      * - 이미 사용 불가능한 만료 포인트를 정리
      * - point_instance.point_balance를 0으로 설정
-     * - member_point.point_balance 차감
      * - point_tx_history에 EXPIRED 기록
      */
     @PostMapping("/cleanup-expired")

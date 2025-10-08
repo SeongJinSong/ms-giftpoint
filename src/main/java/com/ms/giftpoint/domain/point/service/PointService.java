@@ -9,7 +9,7 @@ import com.ms.giftpoint.global.exception.PointException;
 import com.ms.giftpoint.domain.point.model.PointEarnCancel;
 import com.ms.giftpoint.domain.point.model.PointUse;
 import com.ms.giftpoint.domain.point.model.PointUseCancel;
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.entity.PointTxHistory;
 import com.ms.giftpoint.domain.point.enums.ConfigKey;
@@ -62,7 +62,7 @@ public class PointService {
         validateEarnRequest(request);
 
         // 2. 회원 포인트 잔액 조회 (회원이 존재하지 않으면 예외 발생)
-        MemberPoint memberPoint = memberPointRepository.findById(request.getMemberNumber())
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(request.getMemberNumber())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "존재하지 않는 회원입니다: " + request.getMemberNumber()));
 
@@ -80,11 +80,11 @@ public class PointService {
 
         // 6. 최대 보유 한도 초과 시 사후 트리밍 (사용 우선순위대로 차감)
         long tentativeBalance = currentBalance + adjustedAmount;
-        long maxBalance = memberPoint.getMaxPointBalance();
+        long maxBalance = memberPointConfig.getMaxPointBalance();
         long trimmedAmount = 0L;
         if (tentativeBalance > maxBalance) {
             long exceedAmount = tentativeBalance - maxBalance;
-            trimmedAmount = trimExceedAmount(memberPoint.getMemberNumber(), exceedAmount);
+            trimmedAmount = trimExceedAmount(memberPointConfig.getMemberNumber(), exceedAmount);
         }
 
         // 7. Redis Write-Through: 최종 잔액 반영 (캡 적용 후)
@@ -390,7 +390,7 @@ public class PointService {
         log.info("포인트 사용 취소 요청: 회원번호={}, 주문번호={}, 금액={}", memberNumber, orderId, amount);
 
         // 1. 회원 포인트 잔액 조회
-        MemberPoint memberPoint = memberPointRepository.findById(memberNumber.value())
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(memberNumber.value())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "존재하지 않는 회원입니다: " + memberNumber));
 
@@ -488,9 +488,9 @@ public class PointService {
         long tentativeBalance = currentBalance + amount.value();
 
         long trimmedAmount = 0L;
-        if (tentativeBalance > memberPoint.getMaxPointBalance()) {
-            long exceedAmount = tentativeBalance - memberPoint.getMaxPointBalance();
-            trimmedAmount = trimExceedAmount(memberPoint.getMemberNumber(), exceedAmount);
+        if (tentativeBalance > memberPointConfig.getMaxPointBalance()) {
+            long exceedAmount = tentativeBalance - memberPointConfig.getMaxPointBalance();
+            trimmedAmount = trimExceedAmount(memberPointConfig.getMemberNumber(), exceedAmount);
         }
 
         Long newBalance = tentativeBalance - trimmedAmount;

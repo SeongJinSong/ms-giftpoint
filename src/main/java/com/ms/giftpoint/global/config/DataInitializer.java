@@ -1,6 +1,6 @@
 package com.ms.giftpoint.global.config;
 
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.entity.PointConfig;
 import com.ms.giftpoint.domain.point.enums.ConfigKey;
 import com.ms.giftpoint.domain.point.repository.MemberPointRepository;
@@ -58,25 +58,25 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     /**
-     * member_point 초기 데이터 입력 (테스트용 회원 1~5번)
+     * member_point_config 초기 데이터 입력 (테스트용 회원 1~5번)
      * - pointBalance 제거됨: 실제 잔액은 point_instance에서 실시간 계산
      */
     private void initializePointBalance() {
         if (memberPointRepository.count() > 0) {
-            log.info("이미 회원 데이터가 존재합니다. member_point 초기화를 스킵합니다.");
+            log.info("이미 회원 데이터가 존재합니다. member_point_config 초기화를 스킵합니다.");
             return;
         }
 
         // 테스트용 회원 5명 생성 (회원번호 1~5)
         for (long memberNumber = 1; memberNumber <= 5; memberNumber++) {
-            MemberPoint memberPoint = MemberPoint.builder()
+            MemberPointConfig memberPointConfig = MemberPointConfig.builder()
                     .memberNumber(memberNumber)
                     .maxPointBalance(1000000L) // 기본 최대 보유 포인트
                     .build();
-            memberPointRepository.save(memberPoint);
+            memberPointRepository.save(memberPointConfig);
         }
 
-        log.info("member_point 초기화 완료: {} 건", memberPointRepository.count());
+        log.info("member_point_config 초기화 완료: {} 건", memberPointRepository.count());
     }
 
     private PointConfig createConfig(ConfigKey key, String value, String description) {

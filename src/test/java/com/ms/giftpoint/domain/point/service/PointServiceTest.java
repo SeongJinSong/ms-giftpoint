@@ -1,7 +1,7 @@
 package com.ms.giftpoint.domain.point.service;
 
 import com.ms.giftpoint.api.point.dto.*;
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.entity.PointInstance;
 import com.ms.giftpoint.domain.point.entity.PointTxHistory;
 import com.ms.giftpoint.domain.point.enums.PointType;
@@ -17,7 +17,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.SequencedCollection;
 
 import static org.assertj.core.api.Assertions.*;
@@ -53,7 +52,7 @@ class PointServiceTest {
     void setUp() {
         // 테스트용 회원 생성 (테스트마다 고유 번호로 격리)
         testMemberNumber = System.currentTimeMillis() % 1_000_000 + 100_000; // 충돌 방지
-        MemberPoint testBalance = MemberPoint.builder()
+        MemberPointConfig testBalance = MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .build();
@@ -399,13 +398,13 @@ class PointServiceTest {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정
         Long testMemberNumber = this.testMemberNumber + 1; // 고유 회원
         // 회원 보장 생성
-        memberPointRepository.save(MemberPoint.builder()
+        memberPointRepository.save(MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .build());
-        MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        memberPoint.setMaxPointBalance(1000L);
-        memberPointRepository.save(memberPoint);
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        memberPointConfig.setMaxPointBalance(1000L);
+        memberPointRepository.save(memberPointConfig);
         redisService.deleteMemberBalance(testMemberNumber);
 
         // 현재 잔액 500원 상태 만들기
@@ -434,8 +433,8 @@ class PointServiceTest {
         // 회원 포인트 잔액 확인 (Redis/DB 기반)
         Long balance = memberPointService.getMemberPointBalance(testMemberNumber);
         assertThat(balance).isEqualTo(1000L);
-        MemberPoint updatedMemberPoint1 = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint1.getMaxPointBalance()).isEqualTo(1000L);
+        MemberPointConfig updatedMemberPointConfig1 = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        assertThat(updatedMemberPointConfig1.getMaxPointBalance()).isEqualTo(1000L);
 
         // EXCEED_LIMIT 거래 이력 확인 (Java 21 SequencedCollection 활용)
         SequencedCollection<PointTxHistory> exceedLimitHistories = pointTxHistoryRepository
@@ -449,13 +448,13 @@ class PointServiceTest {
     void testEarnCancelMaxBalanceExceeded() {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정하고 이미 1000원 보유
         Long testMemberNumber = this.testMemberNumber + 2;
-        memberPointRepository.save(MemberPoint.builder()
+        memberPointRepository.save(MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .build());
-        MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        memberPoint.setMaxPointBalance(1000L);
-        memberPointRepository.save(memberPoint);
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        memberPointConfig.setMaxPointBalance(1000L);
+        memberPointRepository.save(memberPointConfig);
         redisService.deleteMemberBalance(testMemberNumber);
 
         // 잔액 1000원 상태 만들기: 1000원 적립
@@ -504,13 +503,13 @@ class PointServiceTest {
     void testUseCancelMaxBalanceExceeded() {
         // given: 회원의 최대 보유 포인트를 1000원으로 설정
         Long testMemberNumber = this.testMemberNumber + 4;
-        memberPointRepository.save(MemberPoint.builder()
+        memberPointRepository.save(MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .build());
-        MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        memberPoint.setMaxPointBalance(1000L);
-        memberPointRepository.save(memberPoint);
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        memberPointConfig.setMaxPointBalance(1000L);
+        memberPointRepository.save(memberPointConfig);
         redisService.deleteMemberBalance(testMemberNumber);
 
         // 500원 적립
@@ -550,13 +549,13 @@ class PointServiceTest {
     void testMaxBalanceWithinLimit() {
         // given: 회원의 최대 보유 포인트를 2000원으로 설정
         Long testMemberNumber = this.testMemberNumber + 3;
-        memberPointRepository.save(MemberPoint.builder()
+        memberPointRepository.save(MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(1000000L)
                 .build());
-        MemberPoint memberPoint = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        memberPoint.setMaxPointBalance(2000L);
-        memberPointRepository.save(memberPoint);
+        MemberPointConfig memberPointConfig = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        memberPointConfig.setMaxPointBalance(2000L);
+        memberPointRepository.save(memberPointConfig);
         redisService.deleteMemberBalance(testMemberNumber);
 
         // 현재 잔액 500원 상태 만들기
@@ -586,8 +585,8 @@ class PointServiceTest {
         // 회원 포인트 잔액 확인
         Long balance4 = memberPointService.getMemberPointBalance(testMemberNumber);
         assertThat(balance4).isEqualTo(1500L);
-        MemberPoint updatedMemberPoint2 = memberPointRepository.findById(testMemberNumber).orElseThrow();
-        assertThat(updatedMemberPoint2.getMaxPointBalance()).isEqualTo(2000L);
+        MemberPointConfig updatedMemberPointConfig2 = memberPointRepository.findById(testMemberNumber).orElseThrow();
+        assertThat(updatedMemberPointConfig2.getMaxPointBalance()).isEqualTo(2000L);
     }
 }
 

@@ -2,7 +2,7 @@ package com.ms.giftpoint.domain.point.service;
 
 import com.ms.giftpoint.api.point.dto.EarnPointRequest;
 import com.ms.giftpoint.api.point.dto.UsePointResponse;
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import com.ms.giftpoint.domain.point.enums.PointType;
 import com.ms.giftpoint.domain.point.model.PointUse;
 import com.ms.giftpoint.domain.point.model.MemberNumber;
@@ -17,7 +17,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -57,7 +56,7 @@ class ConcurrencyTest {
         redisService.deleteMemberBalance(testMemberNumber);
         
         // 테스트 회원 생성 (최대 보유 한도: 10,000원)
-        MemberPoint testMember = MemberPoint.builder()
+        MemberPointConfig testMember = MemberPointConfig.builder()
                 .memberNumber(testMemberNumber)
                 .maxPointBalance(10000L)
                 .build();

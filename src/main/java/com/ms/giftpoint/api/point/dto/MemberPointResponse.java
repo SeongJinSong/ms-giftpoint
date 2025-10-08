@@ -1,6 +1,6 @@
 package com.ms.giftpoint.api.point.dto;
 
-import com.ms.giftpoint.domain.point.entity.MemberPoint;
+import com.ms.giftpoint.domain.point.entity.MemberPointConfig;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -23,13 +23,13 @@ public class MemberPointResponse {
      * MemberPoint 엔티티로부터 응답 생성 (잔액 포함)
      * - pointBalance는 별도로 전달받음 (Redis 또는 DB에서 계산된 값)
      */
-    public static MemberPointResponse from(MemberPoint memberPoint, Long pointBalance) {
+    public static MemberPointResponse from(MemberPointConfig memberPointConfig, Long pointBalance) {
         return MemberPointResponse.builder()
-                .memberNumber(memberPoint.getMemberNumber())
+                .memberNumber(memberPointConfig.getMemberNumber())
                 .pointBalance(pointBalance)
-                .pointMax(memberPoint.getMaxPointBalance())
-                .createdAt(memberPoint.getCreatedAt())
-                .updatedAt(memberPoint.getUpdatedAt())
+                .pointMax(memberPointConfig.getMaxPointBalance())
+                .createdAt(memberPointConfig.getCreatedAt())
+                .updatedAt(memberPointConfig.getUpdatedAt())
                 .build();
     }
 }
